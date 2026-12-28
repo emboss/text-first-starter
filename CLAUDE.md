@@ -1,0 +1,14 @@
+@AGENTS.md
+
+# Claude-specific notes
+
+- **You can't start `/ai-commit` yourself** (`disable-model-invocation`), and that is intended. Don't imitate it by running the export script.
+  After changing `SKILL.md`, ask the user to try `/ai-commit` and `/ai-commit message`; the test suite doesn't cover it.
+- **If the user asks you to commit** while a log is prepared, use a plain `git commit -m "…"`. The hooks add the `AI-*` trailers; don't write them yourself.
+- **`SKILL.md` placeholders** such as `${CLAUDE_SKILL_DIR}` and `${CLAUDE_SESSION_ID}` are filled in by Claude Code when the skill starts.
+  Seeing them unresolved in the file is correct.
+- **`allowed-tools` in `SKILL.md`** has to match the command in its "Run the export" step, otherwise every run asks for permission. Change both together.
+  VS Code reports the field as unsupported; ignore that.
+- **Check skill features** against the [skills documentation](https://code.claude.com/docs/en/skills), not from memory.
+- **To see the current transcript format**, look at the `.jsonl` file of your own session under `~/.claude/projects/`.
+  Print only field names and types, not the content.

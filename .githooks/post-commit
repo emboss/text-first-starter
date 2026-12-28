@@ -1,0 +1,5 @@
+#!/bin/sh
+# Part of the ai-commit skill, see doc/ai-log/README.md
+script=.claude/skills/ai-commit/scripts/commit_hooks.py
+[ -f "$script" ] && command -v python3 >/dev/null || exit 0
+exec python3 "$script" "$(basename "$0")" "$@"
