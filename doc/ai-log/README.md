@@ -5,26 +5,32 @@ The transcripts live here, one file per commit. The commit message points to its
 
 ## Workflow
 
-1. Work with Claude Code as usual.
-2. Run `/ai-commit` in Claude Code as the last step before committing. It writes the log, stages it and prepares the commit message. It does not commit.
+1. Work with Claude Code, local Codex, or both.
+2. Run `/ai-commit` in Claude Code or `$ai-commit` in Codex as the last step before committing. It writes the log, stages it and prepares the commit message. It does not commit.
 3. Skim the log for anything private. You can correct it by hand; the commit picks up your changes.
 4. Stage your code changes and run `git commit`. The editor opens with the prepared message.
 
 | Argument | Effect |
 |---|---|
 | *(none)* | The message starts with a placeholder. You write subject and body yourself. |
-| `message` | Claude proposes a full message: subject, goal, key decisions and dead ends. Edit it as you like, or save it as it is. |
+| `message` | The invoking assistant proposes a full message: subject, goal, key decisions and dead ends. Edit it as you like, or save it as it is. |
 | `none`, `minor`, `major` | Your own assessment of how much you edited the AI's output. The measurement is recorded as well. |
 | `current` | Export only the current session and leave other sessions for a later commit. |
+| `both` | Export eligible Claude Code and Codex sessions together. |
 
-Arguments can be combined, e.g. `/ai-commit message minor`.
+Arguments can be combined, e.g. `/ai-commit message minor` or `$ai-commit message minor`.
+Each skill tells the exporter its client and session (`--client`, `--session`).
+Use either `current` (`--current-only`) or `both` (`--both`), never both together.
 
 To back out in the editor, leave the placeholder in place or, with a proposed message, delete all the text or quit with an error (`:cq` in Vim).
 `git commit -m "…"` works too: it keeps your message and adds the trailers.
 Amending later with `git commit --amend` keeps the trailers, but `git commit --amend -m "…"` replaces the whole message and drops them.
 
-If you run `/ai-commit` again before committing, the new log replaces the uncommitted one.
+If you run either skill again before committing, the new log replaces the uncommitted one.
 Manual changes to the old log are not carried over; a copy is kept in `.git/ai-log/replaced/`.
+
+The export has to write to `.git`. Codex's sandbox keeps that folder read-only, so the Codex skill asks for approval to run
+this one command outside the sandbox. Without write access the export stops before it changes anything.
 
 ## One-time setup (per clone)
 
@@ -32,7 +38,7 @@ Manual changes to the old log are not carried over; a copy is kept in `.git/ai-l
 git config core.hooksPath .githooks
 ```
 
-This activates the hooks in `.githooks/`. They only act on a commit that adds a log prepared by `/ai-commit`:
+This activates the hooks in `.githooks/`. They only act on a commit that adds a log prepared by either skill:
 
 | Hook | What it does |
 |---|---|
@@ -46,29 +52,53 @@ Git uses only one hooks directory, so hooks in `.git/hooks/` no longer run after
 Optional local files, never committed:
 
 - `.git/ai-log/redact.txt`: strings that must never appear in a log (client names, your username, internal hostnames), one per line.
-- `.git/ai-log/ignore-sessions.txt`: ids of Claude Code sessions that must never be exported, one per line.
+- `.git/ai-log/ignore-sessions.txt`: session IDs to exclude, one per line. A bare ID applies to both clients. Use `claude:<id>` or `codex:<id>` to limit it to one.
 
 Requirements: Python 3.9+ (standard library only) and Git.
 
 ## Which conversation a log covers
 
-Everything since the last committed log, from **all** Claude Code sessions started in this repository, including those before a `/clear` and parallel ones.
-`/ai-commit` lists the sessions it included. The very first log covers all earlier sessions in this repository.
-The turns that run `/ai-commit` itself are left out, and so are their tokens.
+Each client tracks its own progress. By default a log includes new conversation from all sessions of that client
+started in the repository or a subdirectory, including parallel sessions. The first export for each client can include
+all its earlier sessions here. The skill lists included sessions and skips the turns invoking itself and their usage.
+The session you run the skill in is included even if it was started elsewhere, e.g. in a parent folder or another worktree.
+Later exports from other sessions don't look for it there.
+
+Use `both` only if you want to share conversation from both clients. In a combined export the session IDs are prefixed
+with `claude:` or `codex:`. One log can be pending at a time, even when switching clients.
+
+Claude sessions live under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`). Codex reads local
+`rollout-*.jsonl` under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). Archived, compressed, cloud-only
+and unsaved conversations are outside this scope. For multiple rollouts of one thread only the latest is used.
+The reader uses recorded parent relationships to identify inherited history. A missing parent can leave duplicate entries.
+
+After losing local state, the exporter uses the last commit adding a log for that client as a time cutoff.
+The front matter of the logs decides which client they belong to.
+This fallback cannot recover local deferrals. Keep the local state private. It contains unredacted file versions for comparison.
 
 ## What a log file contains
 
-- **YAML front matter** with machine-readable metadata: sessions, models, Claude Code version, effort, prompts,
+- **YAML front matter** with machine-readable metadata: `sessions`, `clients`, models, `claude_code_version` and/or `codex_version`, effort, prompts,
   decisions, tool calls, tokens, estimated cost and human edits.
 - **Summary tables** with the same data for human readers.
-- **The conversation.** Prompts and Claude's replies are complete, including prompts sent while Claude was working.
-  The user's other decisions are visible entries too: answers to Claude's questions, approved and rejected plans,
+- **The conversation.** Recorded prompts and public replies appear in full, including prompts sent while the assistant was working.
+  The user's other decisions are visible entries too: where recorded, answers to questions, approved and rejected plans,
   rejected tool calls and interruptions.
 - **Tool calls** (commands, file edits, searches) in collapsible blocks. Their input and output, **file edits included**,
   are cut off after 60 lines or 4,000 characters. The commit's diff shows the complete code changes.
+  Codex runs many tools from small JavaScript programs (`exec`). For readability, multi-line strings in them are shown
+  as template literals with real line breaks.
 - **Claude's thinking**, only where Claude Code stored it as text, which it often doesn't.
 
-"Prompts" counts what the user wrote to Claude. Commands such as `/model`, shell commands (`!`) and interruptions appear in the log but are not counted.
+Codex reads legacy user and assistant events and newer completed items, with message records as a fallback.
+It matches duplicate records within a turn so repeating the same exchange later still counts. In threads with
+user-facing events, raw user messages from other turns need a recorded response to distinguish them from injected context.
+It omits injected instructions, private reasoning and compaction summaries. Images are represented by placeholders.
+Some clients shorten tool results before saving them or omit decisions. Unsupported events, malformed records
+and unavailable measurements are reported in notes. Only explicitly recorded decisions are classified.
+Answers to questions Codex asked while it kept working count as answers, not as prompts.
+
+"Prompts" counts what the user wrote to the assistant. Commands such as `/model`, shell commands (`!`) and interruptions appear in the log but are not counted.
 
 ### Redaction
 
@@ -82,20 +112,28 @@ e.g. in the output of `ls -l`. Add such strings to `redact.txt` and read the log
 
 | Category | Meaning |
 |---|---|
-| Output | What Claude wrote, including thinking |
+| Output | Model output, including any reasoning already counted by the client |
 | Input (uncached) | New input processed at the full price |
 | Cache writes | Input stored for reuse by later requests |
 | Cache reads | The conversation so far, read again on every request. Usually by far the largest number, at a fraction of the input price |
 
 There is deliberately no grand total: it would mostly reflect the number of cache reads, i.e. the length of the conversation.
 
-The cost is an **estimate** from the API list prices in `.claude/skills/ai-commit/scripts/pricing.json`, which have to be updated by hand.
-It covers the tokens in the transcripts, subagents included, but not extra fees such as web searches.
-With a Claude subscription you don't pay this amount. Models without a listed price are named and not included.
+The cost is an **estimate** from the API list prices in `.ai-commit/pricing.json`, which have to be updated by hand.
+It covers recorded tokens, including identifiable subagents active during the selected interval. Child conversations
+are excluded. Missing links, activity outside that interval and unavailable child rollouts can leave subagent usage incomplete.
+Extra fees such as web searches are excluded. Subscription billing differs from API pricing.
+
+Codex uses per-response usage for turns that have it. Other turns use changes in cumulative token counts. Cached reads and writes
+are subtracted from input before pricing. Reasoning tokens already counted in output are never added again.
+The OpenAI table uses standard API rates and the recorded request size. Service-tier and regional adjustments
+are excluded. A missing model price, aggregated request with uncertain pricing or cache write with no recorded
+lifetime leaves that usage unpriced. The log names affected models. Reported costs then cover only priced usage.
+If no cost or token count is available, the corresponding value is `null` in front matter and unavailable in trailers.
 
 ### Human edits
 
-At commit time, the staged files are compared with the last version Claude wrote using its edit tools:
+At commit time, the staged files are compared with the last version that can be reconstructed from successful AI edits:
 
 | Value | Meaning |
 |---|---|
@@ -106,9 +144,15 @@ At commit time, the staged files are compared with the last version Claude wrote
 
 Limits of the measurement:
 
-- Any change made outside Claude's edit tools counts as human, including those of a formatter or a shell command run by Claude.
-- Files Claude never edited with these tools, or whose last version can't be reconstructed, are only counted as "other files".
-- Changes made before Claude first edited a file are not detected.
+- Changes outside recorded edit tools count as human, including formatters or shell commands run by the assistant.
+- Files the assistant never edited with these tools, or whose last version can't be reconstructed, are only counted as "other files".
+- Changes made before the assistant first edited a file are not detected.
+
+Claude Code can provide the original text for Write and Edit operations. Codex records the full contents only
+for files it creates; later updates and moves are followed by applying the recorded diffs. Files that existed before can't be compared.
+If a diff is incomplete or a hunk matches more than one place, the file counts as "not compared" even if
+one match is at the recorded line number.
+The exporter never uses the working tree to guess the AI's version.
 
 If that gives a wrong picture, pass your own assessment. It is then marked as `declared`, next to the measurement.
 
@@ -117,17 +161,21 @@ If that gives a wrong picture, pass your own assessment. It is then marked as `d
 ```
 AI-Transcript: doc/ai-log/2026-11-14-1834-add-oauth-login.md
 AI-Session: 3f2c1d8e-…
+AI-Client: Claude Code
 AI-Model: claude-opus-5-6
 AI-Effort: high
 AI-Prompts: 4
 AI-Tokens: output 23456, input 12345, cache-write 100000, cache-read 1098766
 AI-Cost-Estimate: 1.54 USD
-Human-Edits: minor (measured: 7 lines changed in 2 of 5 files Claude edited)
+Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
 AI-Message-Draft: yes
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ```
 
-`AI-Session` appears once per session. `AI-Message-Draft` marks a message that started as Claude's proposal, whether or not it was edited.
+`AI-Session` appears once per session. `AI-Client` names the program, or several if the log covers more than one.
+`AI-Model` names the models the user talked to. Models used only by subagents are listed in the log, and their tokens and cost are included.
+`AI-Message-Draft` marks a message that started as an assistant's proposal, whether or not it was edited.
+
+The AI is never added as a co-author. Trailers you write yourself are preserved.
 
 Trailers are queryable with plain Git, e.g. estimated cost per commit:
 

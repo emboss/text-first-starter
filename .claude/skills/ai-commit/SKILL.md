@@ -1,9 +1,9 @@
 ---
 name: ai-commit
 description: Prepare a commit that documents the AI conversation behind it. Exports the conversation since the last commit to doc/ai-log/, stages it, and prepares the commit message with AI metadata trailers (model, tokens, cost, human edits), optionally with a proposed message. Never commits.
-argument-hint: "[message] [none|minor|major] [current]"
+argument-hint: "[message] [none|minor|major] [current|both]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/export_transcript.py *)
+allowed-tools: Bash(python3 .ai-commit/export_transcript.py *)
 ---
 
 # Prepare an AI-documented commit
@@ -15,8 +15,9 @@ Arguments given: `$ARGUMENTS`
    - `none`, `minor` or `major`: the user's own assessment of how much they edited the AI's output. Pass it as `--human-edits <value>`.
      Without it, leave the option out; the edits are measured at commit time.
    - `current`: export only this session. Pass it as `--current-only`.
+   - `both`: include Codex sessions as well as Claude Code. Pass it as `--both`. Do not combine with `current`.
 
-   If there is anything else, ask the user what they mean, then continue.
+   If there is a conflict or anything else, ask the user what they mean, then continue.
 
 2. **Slug.** Pick a 3–5 word kebab-case slug for the work done since the last commit, e.g. `add-oauth-login`.
    Base it on what was implemented, not on this commit preparation.
@@ -26,18 +27,18 @@ Arguments given: `$ARGUMENTS`
    - Body: plain text wrapped at 72 characters, at most about 25 lines, with these paragraphs:
      `Goal:` what the user wanted and why. `Key decisions:` what was chosen over what, why, and whether the user or the AI decided.
      `Dead ends:` what was tried and dropped, and why. Leave out a paragraph that has nothing to say.
-   - Only state what the conversation shows. No Markdown headings and no trailers; the script adds the trailers.
+   - Only state what the conversation shows. No attribution, Markdown headings or trailers; the script adds the trailers.
 
 4. **Run the export** from the repository root, exactly once:
 
    ```
-   python3 ${CLAUDE_SKILL_DIR}/scripts/export_transcript.py --session ${CLAUDE_SESSION_ID} --slug <slug> [--human-edits <value>] [--current-only]
+   python3 .ai-commit/export_transcript.py --client claude --session ${CLAUDE_SESSION_ID} --slug <slug> [--human-edits <value>] [--current-only | --both]
    ```
 
-   With `message`, add `--message-stdin` and pass the proposal as a heredoc:
+   With `message`, keep the selected options, add `--message-stdin` and pass the proposal as a heredoc:
 
    ```
-   python3 ${CLAUDE_SKILL_DIR}/scripts/export_transcript.py --session ${CLAUDE_SESSION_ID} --slug <slug> --message-stdin <<'COMMIT_MESSAGE'
+   python3 .ai-commit/export_transcript.py --client claude --session ${CLAUDE_SESSION_ID} --slug <slug> --message-stdin <<'COMMIT_MESSAGE'
    <subject>
 
    <body>

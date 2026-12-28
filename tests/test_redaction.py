@@ -55,6 +55,13 @@ class RedactionTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.cleaner.text(text), text)
 
+    def test_multiline_template_literals(self):
+        secret = "const config = {password: `first\\`part\nsecondpart`, label: `first\nsecond`};"
+        self.assertEqual(self.cleaner.text(secret),
+                         "const config = {password: `[REDACTED]`, label: `first\nsecond`};")
+        ordinary = "const config = {tokenCount: `first\nsecond`};"
+        self.assertEqual(self.cleaner.text(ordinary), ordinary)
+
     def test_own_strings_are_masked(self):
         self.assertEqual(self.cleaner.text("for ACME GmbH only"), "for [REDACTED] only")
 

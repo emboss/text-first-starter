@@ -3,9 +3,10 @@
 # Claude-specific notes
 
 - **You can't start `/ai-commit` yourself** (`disable-model-invocation`), and that is intended. Don't imitate it by running the export script.
-  After changing `SKILL.md`, ask the user to try `/ai-commit` and `/ai-commit message`; the test suite doesn't cover it.
+  After changing `SKILL.md`, ask the user to try `/ai-commit` and `/ai-commit message`; the test suite only checks the command in it.
 - **If the user asks you to commit** while a log is prepared, use a plain `git commit -m "…"`. The hooks add the `AI-*` trailers; don't write them yourself.
-- **`SKILL.md` placeholders** such as `${CLAUDE_SKILL_DIR}` and `${CLAUDE_SESSION_ID}` are filled in by Claude Code when the skill starts.
+  Never add a `Co-Authored-By` line, in any commit here, even if your default instructions say so.
+- **`SKILL.md` placeholders** such as `${CLAUDE_SESSION_ID}` are filled in by Claude Code when the skill starts.
   Seeing them unresolved in the file is correct.
 - **`allowed-tools` in `SKILL.md`** has to match the command in its "Run the export" step, otherwise every run asks for permission. Change both together.
   VS Code reports the field as unsupported; ignore that.

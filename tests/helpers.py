@@ -1,6 +1,6 @@
-"""A throwaway Git repository and fake Claude Code sessions for the tests.
+"""A throwaway Git repository and fake sessions for the tests.
 
-Nothing here touches your own Git configuration, home directory or Claude Code
+Nothing here touches your own Git configuration, home directory or client
 sessions: every test gets its own temporary directory with all three.
 
 Set AI_COMMIT_KEEP=1 to keep these directories and print where they are.
@@ -20,8 +20,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
-SCRIPTS = PROJECT / ".claude/skills/ai-commit/scripts"
-EXPORT = ".claude/skills/ai-commit/scripts/export_transcript.py"
+SCRIPTS = PROJECT / ".ai-commit"
+EXPORT = ".ai-commit/export_transcript.py"
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SCRIPTS))
@@ -30,8 +30,9 @@ REJECTED = ("The user doesn't want to proceed with this tool use. The tool use w
             "the new_string was NOT written to the file). To tell you how to proceed, the user said:\n")
 
 
-class Session:
+class ClaudeSession:
     """Builds a transcript in the format Claude Code writes to ~/.claude/projects/."""
+    client = "claude"
 
     def __init__(self, repo: Repo, name: str, cwd: Path, start: str):
         self.repo, self.name, self.cwd = repo, name, cwd
@@ -59,6 +60,8 @@ class Session:
                  "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 1000}, **usage}
         return self.add("assistant", effort="high", message={
             "role": "assistant", "id": f"msg-{self.name}-{len(self.entries)}", "model": model, "content": content, "usage": usage})
+
+    assistant = claude
 
     def tool(self, name: str, inp: dict, result: str = "ok", detail=None, error: bool = False) -> Session:
         """A tool call and its result."""
@@ -89,17 +92,97 @@ class Session:
         return self.command("ai-commit").claude("SKILL TURN")
 
 
+Session = ClaudeSession  # existing Claude fixtures
+
+
+class CodexSession:
+    """Synthetic rollout. Write both legacy views, as Codex does."""
+    client = "codex"
+
+    def __init__(self, repo, name, cwd, start, **meta):
+        self.repo, self.name, self.cwd = repo, name, cwd
+        self.time = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
+        self.entries = []
+        self.path = repo.codex / "sessions" / self.time.strftime("%Y/%m/%d") / f"rollout-{start}-{name}.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.add("session_meta", id=name, cwd=str(cwd), cli_version="0.180.0", **meta)
+        self.context()
+
+    def add(self, record, **payload):
+        self.time += timedelta(seconds=1)
+        entry = {"timestamp": self.time.isoformat(), "type": record, "payload": payload}
+        self.entries.append(entry)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+        return self
+
+    def context(self, model="gpt-5.3-codex", effort="high"):
+        return self.add("turn_context", model=model, effort=effort, cwd=str(self.cwd))
+
+    def event(self, kind, **fields):
+        return self.add("event_msg", type=kind, **fields)
+
+    def item(self, kind, **fields):
+        return self.event("item_completed", item={"type": kind, **fields})
+
+    def response(self, kind, **fields):
+        return self.add("response_item", type=kind, **fields)
+
+    def user(self, text):
+        self.response("message", role="user", content=[{"type": "input_text", "text": text}])
+        return self.event("user_message", message=text)
+
+    def assistant(self, text):
+        self.response("message", role="assistant", content=[{"type": "output_text", "text": text}])
+        self.event("agent_message", message=text)
+        return self.usage()
+
+    def usage(self, **fields):
+        usage = {"input_tokens": 2000, "cached_input_tokens": 1000, "output_tokens": 1000,
+                 "reasoning_output_tokens": 100, **fields}
+        return self.add("token_usage_record", response_id=f"r-{self.name}-{len(self.entries)}", usage=usage)
+
+    def tool(self, name, inp, result="ok"):
+        call = f"tool-{len(self.entries)}"
+        self.response("function_call", call_id=call, name=name, arguments=json.dumps(inp))
+        return self.response("function_call_output", call_id=call, output=result)
+
+    def patch(self, file, status="completed", **change):
+        return self.event("patch_apply_end", call_id=f"patch-{len(self.entries)}", status=status,
+                          success=status == "completed", changes={file: change})
+
+    def write(self, file, content):
+        return self.patch(file, type="add", content=content)
+
+    def exec(self, script, result="Script completed"):
+        """Newer versions run most tools from a script."""
+        call = f"exec-{len(self.entries)}"
+        self.response("custom_tool_call", call_id=call, name="exec", input=script)
+        return self.response("custom_tool_call_output", call_id=call, output=[{"type": "input_text", "text": result}])
+
+    def ask(self, question, *options):
+        return self.tool("request_user_input_async", {"questions": [{"title": question, "options": options}]}, '{"accepted": true}')
+
+    def reply(self, question, answer):
+        rows = json.dumps([{"id": "x", "question": question, "answer": answer}])
+        return self.user(f"<send_user_message_question_reply>\n{rows}\n</send_user_message_question_reply>")
+
+    def ai_commit(self):
+        return self.user("$ai-commit message").assistant("SKILL TURN")
+
+
 class Repo:
     """A Git repository with the skill and the hooks installed."""
 
-    def __init__(self, base: Path, hooks: bool = True, initial_commit: bool = True):
+    def __init__(self, base: Path, hooks: bool = True, initial_commit: bool = True, client="claude"):
+        self.client, self.codex = client, base / "codex"
         self.path, self.config, home = base / "app", base / "claude", base / "home"
         home.mkdir()
         self.path.mkdir()
         self.config.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE"))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE", "CODEX"))}
         self.env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-                        CLAUDE_CONFIG_DIR=str(self.config), LC_ALL="C.UTF-8", TZ="UTC", PYTHONDONTWRITEBYTECODE="1")
+                        CODEX_HOME=str(self.codex), CLAUDE_CONFIG_DIR=str(self.config), LC_ALL="C.UTF-8", TZ="UTC", PYTHONDONTWRITEBYTECODE="1")
         # Stands in for the editor: replaces the first line of the message.
         self.editor = base / "editor.py"
         self.editor.write_text("import os, sys\n"
@@ -107,8 +190,8 @@ class Repo:
                                "lines[0] = os.environ['TEST_SUBJECT']\n"
                                "open(sys.argv[1], 'w', encoding='utf-8').write('\\n'.join(lines))\n", encoding="utf-8")
         no_cache = shutil.ignore_patterns("__pycache__")
-        shutil.copytree(PROJECT / ".claude/skills/ai-commit", self.path / ".claude/skills/ai-commit", ignore=no_cache)
-        shutil.copytree(PROJECT / ".githooks", self.path / ".githooks")
+        for folder in (".ai-commit", ".claude/skills/ai-commit", ".agents/skills/ai-commit", ".githooks"):
+            shutil.copytree(PROJECT / folder, self.path / folder, ignore=no_cache)
         (self.path / "doc/ai-log").mkdir(parents=True)
         shutil.copy(PROJECT / "doc/ai-log/README.md", self.path / "doc/ai-log")
         shutil.copy(PROJECT / ".gitattributes", self.path)
@@ -140,13 +223,16 @@ class Repo:
         editor = f'"{sys.executable}" "{self.editor}"' if subject else "true"
         return self.run("git", "commit", "-q", *args, GIT_EDITOR=editor, TEST_SUBJECT=subject or "", **kw)
 
-    def export(self, session: Session | None = None, *args: str, **kw) -> str:
+    def export(self, session: ClaudeSession | CodexSession | None = None, *args: str, **kw) -> str:
         """Run the script the way the skill does -> its output."""
         current = ["--session", session.name] if session else []
-        return self.run(sys.executable, EXPORT, *current, "--slug", "test-work", *args, **kw).stdout
+        client = session.client if session else self.client
+        return self.run(sys.executable, EXPORT, "--client", client, *current, "--slug", "test-work", *args, **kw).stdout
 
-    def session(self, name: str, cwd: Path | None = None, start: str = "2030-01-01T10:00:00") -> Session:
-        return Session(self, name, cwd or self.path, start)
+    def session(self, name: str, cwd: Path | None = None, start: str = "2030-01-01T10:00:00",
+                client=None, **meta):
+        builder = CodexSession if (client or self.client) == "codex" else ClaudeSession
+        return builder(self, name, cwd or self.path, start, **meta)
 
     def write(self, file: str, content: str) -> None:
         (self.path / file).write_text(content, encoding="utf-8")
@@ -173,6 +259,7 @@ class Repo:
 
 class RepoTestCase(unittest.TestCase):
     maxDiff = None
+    client = "claude"
 
     def make_repo(self, **options) -> Repo:
         base = Path(os.path.realpath(tempfile.mkdtemp(prefix="ai-commit-test-")))
@@ -180,7 +267,7 @@ class RepoTestCase(unittest.TestCase):
             print(f"\n{self.id()}: {base / 'app'}", file=sys.stderr)
         else:
             self.addCleanup(shutil.rmtree, base, ignore_errors=True)
-        return Repo(base, **options)
+        return Repo(base, client=self.client, **options)
 
     def setUp(self) -> None:
         self.repo = self.make_repo()

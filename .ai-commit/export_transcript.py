@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Export the Claude Code conversation since the last commit to doc/ai-log/
+"""Export the AI conversation since the last commit to doc/ai-log/
 and prepare the commit message. Never commits.
 
 What it does:
-  1. Finds this repository's Claude Code sessions (~/.claude/projects/*/<session>.jsonl):
-     the current one plus, unless --current-only is given, every other session
-     with conversation that is not part of a committed log yet.
+  1. Finds unexported sessions for the requested client in this repository.
   2. Drops the turns that invoked this skill itself.
   3. Masks secrets, then renders Markdown: prompts, replies and the user's
      decisions in full, tool calls collapsed; adds metadata, tokens and cost.
@@ -19,13 +17,14 @@ Local files, never committed:
   $GIT_COMMON_DIR/ai-log/redact.txt          optional: literal strings to mask, one per line
   $GIT_COMMON_DIR/ai-log/ignore-sessions.txt optional: session ids never to export, one per line
 
+The clients (Claude Code, Codex) are described in clients/__init__.py.
+
 Only the Python standard library is used (Python 3.9+).
 """
 
 from __future__ import annotations
 
 import argparse
-import difflib
 import hashlib
 import html
 import json
@@ -33,11 +32,16 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-SKILL_NAME = "ai-commit"
+sys.dont_write_bytecode = True  # importing the modules must not write into the repository
+
+from clients import CLIENTS  # noqa: E402
+from transcript import TOKEN_FIELDS, answers_text, blocks, changed_lines, content_of, parse_ts, text_of  # noqa: E402
+
 LOG_DIR = "doc/ai-log"
 HOOKS_DIR = ".githooks"
 HUMAN_EDITS = ("none", "minor", "major")
@@ -80,7 +84,11 @@ def ever_committed(rel_path: str) -> bool:
 def load_state() -> dict:
     f = git_path("ai-log/state.json")
     state = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    return {"exported": [], "deferred": [], "settled_at": None, "pending": None, **state}
+    if "progress" not in state:
+        old = {k: state.pop(k) for k in ("exported", "deferred", "settled_at") if k in state}
+        state["progress"] = {"claude": old}
+    state.setdefault("pending", None)
+    return state
 
 
 def save_state(state: dict) -> None:
@@ -92,9 +100,14 @@ def save_state(state: dict) -> None:
 def settle(state: dict) -> None:
     """The pending log is committed: its conversation will not be exported again."""
     pending = state["pending"]
-    state["exported"] = (state["exported"] + list(pending["markers"].values()))[-STATE_KEEP:]
-    state["deferred"] = pending["deferred"]
-    state["settled_at"] = pending["exported_at"]
+    updates = pending.get("updates")
+    if updates is None:  # an export prepared by the Claude-only version
+        updates = {"claude": {"markers": pending["markers"], "deferred": pending["deferred"]}}
+    for client, update in updates.items():
+        progress = state["progress"].setdefault(client, {})
+        progress["exported"] = (progress.get("exported", []) + list(update["markers"].values()))[-STATE_KEEP:]
+        progress["deferred"] = update["deferred"]
+        progress["settled_at"] = pending["exported_at"]
     state["pending"] = None
 
 
@@ -104,119 +117,16 @@ def file_hash(path: Path) -> str:
 
 # ------------------------------------------------------------------ transcripts
 
-def claude_home() -> Path:
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    entries = []
-    with path.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # blank, or a line still being written
-            if isinstance(e, dict):
-                entries.append(e)
-    return entries
-
-
-def started_in(path: Path, repo_root: Path) -> bool:
-    """Whether the session ran in this repository. The directory name alone is
-    ambiguous: /code/app and /code/app-2 share a prefix."""
-    with path.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            try:
-                cwd = json.loads(line).get("cwd")
-            except (json.JSONDecodeError, AttributeError):
-                continue
-            if cwd:
-                return Path(cwd) == repo_root or repo_root in Path(cwd).parents
-    return False
-
-
-def repo_transcripts(repo_root: Path) -> list[Path]:
-    prefix = re.sub(r"[^A-Za-z0-9]", "-", str(repo_root))
-    files = (claude_home() / "projects").glob(prefix + "*/*.jsonl")
-    return sorted(p for p in files if started_in(p, repo_root))
-
-
-def find_transcript(session: str, candidates: list[Path]) -> Path:
-    projects = claude_home() / "projects"
-    if session:
-        hits = sorted(projects.glob(f"*/{session}.jsonl"))
-        if hits:
-            return hits[0]
-        sys.exit(f"error: no transcript for session {session} under {projects}")
-    if not candidates:
-        sys.exit(f"error: no transcripts found for this repository under {projects}")
-    return max(candidates, key=lambda p: p.stat().st_mtime)
-
-
-# --------------------------------------------------------------- classification
-
-def content_of(e: dict):
-    return (e.get("message") or {}).get("content")
-
-
-def blocks(content) -> list[dict]:
-    if isinstance(content, str):
-        return [{"type": "text", "text": content}]
-    return [b for b in (content or []) if isinstance(b, dict)]
-
-
-def text_of(e: dict) -> str:
-    return "".join(b.get("text", "") for b in blocks(content_of(e)) if b.get("type") == "text")
-
-
-COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
-COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
-OUTPUT_TAGS = ("<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>")
-NOT_TYPED = ("<local-command-caveat>", "<task-notification>")
-
-
-def kind(e: dict) -> str:
-    """What a transcript entry is: prompt, command (/x), shell (!x), output (of
-    those two), interrupt, tool_result, assistant, or "" for everything else."""
-    t = e.get("type")
-    if e.get("isSidechain") or e.get("isMeta") or e.get("isCompactSummary"):
-        return ""
-    if t == "assistant":
-        return t
-    if t == "attachment":  # typed while Claude was working, delivered mid-turn
-        a = e.get("attachment") or {}
-        typed = a.get("type") == "queued_command" and a.get("commandMode", "prompt") == "prompt" \
-            and not a.get("isMeta") and (a.get("origin") or {}).get("kind", "human") == "human"
-        return "prompt" if typed and a.get("prompt") else ""
-    if t != "user":
-        return ""
-    content = blocks(content_of(e))
-    if any(b.get("type") == "tool_result" for b in content):
-        return "tool_result"
-    text = text_of(e).lstrip()
-    if text.startswith(OUTPUT_TAGS):
-        return "output"
-    if text.startswith(NOT_TYPED) or (e.get("origin") or {}).get("kind", "human") != "human":
-        return ""
-    if text.startswith("[Request interrupted by user"):
-        return "interrupt"
-    if text.startswith("<bash-input>"):
-        return "shell"
-    if text.startswith("<command-") and COMMAND_NAME_RE.search(text):
-        return "command"
-    return "prompt" if text or any(b.get("type") == "image" for b in content) else ""
-
-
 def starts_turn(e: dict) -> bool:
-    return kind(e) in ("prompt", "command", "shell")
+    return e.get("kind") in ("prompt", "command", "shell", "answer")
 
 
 def count_prompts(entries: list[dict]) -> int:
-    """Prompts, plus slash commands Claude replied to (skills). Commands handled
+    """Prompts, plus slash commands the assistant replied to (skills). Commands handled
     locally (/model), shell commands and interruptions are not prompts."""
     n, command_open = 0, False
     for e in entries:
-        k = kind(e)
+        k = e.get("kind")
         if k == "prompt":
             n, command_open = n + 1, False
         elif k == "command":
@@ -226,12 +136,6 @@ def count_prompts(entries: list[dict]) -> int:
         elif k == "assistant" and command_open:
             n, command_open = n + 1, False
     return n
-
-
-def is_skill_invocation(e: dict) -> bool:
-    if kind(e) != "command":
-        return False
-    return COMMAND_NAME_RE.search(text_of(e)).group(1).strip().lstrip("/") == SKILL_NAME
 
 
 # --------------------------------------------------------------------- slicing
@@ -252,64 +156,81 @@ def select_slice(main: list[dict], exported: set[str], cutoff: datetime | None) 
     skipping = False
     for e in main[start:]:
         if starts_turn(e):
-            skipping = is_skill_invocation(e)
+            skipping = e.get("skill", False)
         if not skipping:
             out.append(e)
     return out
 
 
-def collect_sessions(current: Path, others: list[Path], state: dict, ignored: set[str],
-                     cutoff: datetime | None) -> list[dict]:
-    """Every session with unexported prompts, oldest first."""
-    exported, seen, found = set(state["exported"]), set(), []
-    for path in [current, *(p for p in others if p != current)]:
-        if path.stem in ignored and path != current:
+def has_user_input(entries: list[dict]) -> bool:
+    return bool(count_prompts(entries)) or any(e.get("kind") == "answer" for e in entries)
+
+
+def collect_sessions(client: str, root: Path, session_id: str, state: dict, ignored: set[str], notes: list[str],
+                     required: bool = True) -> list[dict]:
+    """Select uncommitted conversation separately for each client's history."""
+    module = CLIENTS[client]
+    paths, children = module.discover(root, session_id, notes)
+    if not paths and not required:
+        return []
+    if session_id and session_id not in paths:
+        sys.exit(f"error: no readable {module.NAME} session with that ID")
+    if not paths:
+        sys.exit(f"error: no {module.NAME} transcripts found for this repository")
+    current = session_id or max(paths, key=lambda sid: paths[sid].stat().st_mtime)
+    progress = state["progress"].get(client, {})
+    cutoff = parse_ts(progress.get("settled_at")) or last_log_commit_time(module.VERSION_FIELD)
+    exported = set(progress.get("exported", []))
+    found, seen = [], set()
+    for sid in [current, *(name for name in paths if name != current)]:
+        if sid in ignored or f"{client}:{sid}" in ignored:
+            if required and current == sid:
+                sys.exit("error: current session is in ignore-sessions.txt")
             continue
-        entries = load_jsonl(path)
-        # Forked sessions repeat the entries of the session they came from.
+        try:
+            entries = module.read(paths[sid], paths, notes)
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            if required and sid == current:
+                sys.exit(f"error: unreadable current {module.NAME} transcript ({type(err).__name__})")
+            notes.append(f"Skipped an unreadable {module.NAME} transcript.")
+            continue
+        if required and sid == current and not any(starts_turn(e) for e in entries):
+            sys.exit(f"error: no readable user turns in the current {module.NAME} session")
         main = [e for e in entries if e.get("uuid") and not e.get("isSidechain") and e["uuid"] not in seen]
-        piece = select_slice(main, exported, None if path.stem in state["deferred"] else cutoff)
-        if not count_prompts(piece):
+        piece = select_slice(main, exported, None if sid in progress.get("deferred", []) else cutoff)
+        if not has_user_input(piece):
             continue
         seen.update(e["uuid"] for e in main)
         stamps = [t for t in (parse_ts(e.get("timestamp")) for e in piece) if t]
-        s = {"id": path.stem, "piece": piece, "end": main[-1]["uuid"], "t0": min(stamps), "t1": max(stamps)}
-        s["sub"] = subagent_entries(path, entries, s["t0"], s["t1"])
+        if not stamps:
+            sys.exit(f"error: missing timestamps in {module.NAME} transcript")
+        s = dict(client=client, id=sid, path=paths[sid], entries=entries, piece=piece, end=main[-1]["uuid"],
+                 t0=min(stamps), t1=max(stamps), current=required and sid == current)
+        s["sub"] = module.subagents(s, children, ignored, notes)
         found.append(s)
-    return sorted(found, key=lambda s: s["t0"])
+    return found
+
+
+def session_usage(sessions: list[dict], key: str) -> dict[tuple, dict]:
+    return {(s["client"], id_): dict(counts, client=s["client"])
+            for s in sessions for id_, counts in CLIENTS[s["client"]].usage(s[key]).items()}
+
+
+def file_versions(sessions: list[dict], root: Path) -> dict[str, dict]:
+    """Merge edits chronologically, so a later unknown version supersedes an earlier known one."""
+    entries = [(s["client"], e) for s in sessions for e in s["piece"] + s["sub"]]
+    entries.sort(key=lambda pair: parse_ts(pair[1].get("timestamp")) or datetime.min.replace(tzinfo=timezone.utc))
+    trackers = {c: CLIENTS[c].edit_tracker([e for client, e in entries if client == c], root)
+                for c in {client for client, _ in entries}}
+    files: dict[str, dict] = {}
+    for client, e in entries:
+        trackers[client](e, files)
+    return files
 
 
 # --------------------------------------------------------------- tokens and cost
 
-TOKEN_FIELDS = {
-    "input": "input_tokens",
-    "output": "output_tokens",
-    "cache_write": "cache_creation_input_tokens",
-    "cache_read": "cache_read_input_tokens",
-}
 TOKEN_LABELS = {"output": "Output", "input": "Input (uncached)", "cache_write": "Cache writes", "cache_read": "Cache reads"}
-
-
-def usage_by_message(entries: list[dict]) -> dict[str, dict]:
-    """One API response is split over several JSONL lines that repeat its
-    usage; deduplicate by message id and keep the maximum per field."""
-    per_msg: dict[str, dict] = {}
-    for e in entries:
-        if e.get("type") != "assistant":
-            continue
-        msg = e.get("message") or {}
-        usage, model = msg.get("usage"), msg.get("model")
-        if not usage or not model or model.startswith("<"):
-            continue  # "<synthetic>" = locally generated, no API call
-        key = msg.get("id") or e.get("requestId") or e.get("uuid")
-        cur = per_msg.setdefault(key, {"model": model, "cache_write_1h": 0, **{k: 0 for k in TOKEN_FIELDS}})
-        for k, field in TOKEN_FIELDS.items():
-            cur[k] = max(cur[k], int(usage.get(field) or 0))
-        one_hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens")
-        cur["cache_write_1h"] = max(cur["cache_write_1h"], int(one_hour or 0))
-        cur["fast"] = usage.get("speed") == "fast"
-        cur["us_only"] = usage.get("inference_geo") == "us"
-    return per_msg
 
 
 def sum_tokens(per_msg: dict[str, dict]) -> dict[str, int]:
@@ -320,48 +241,18 @@ def load_pricing() -> dict:
     return json.loads((Path(__file__).parent / "pricing.json").read_text(encoding="utf-8"))
 
 
-def estimate_cost(per_msg: dict[str, dict], pricing: dict) -> tuple[dict[str, float], list[str]]:
+def estimate_cost(usage: dict, pricing: dict) -> tuple[dict[str, float], list[str]]:
     """USD per token category at API list prices, and the models without a price."""
     cost, unknown = {k: 0.0 for k in TOKEN_FIELDS}, set()
-    for m in per_msg.values():
-        price = pricing["models"].get(re.sub(r"(-\d{8})?(\[\w+\])?$", "", m["model"]))
-        if not price:
+    for m in usage.values():
+        client = CLIENTS[m["client"]]
+        usd = client.price(m, pricing[client.PROVIDER]["models"])
+        if usd is None:
             unknown.add(m["model"])
             continue
-        factor = price.get("fast_multiplier", 1) if m["fast"] else 1
-        long_prompt = price.get("long_prompt")
-        if long_prompt and m["input"] + m["cache_write"] + m["cache_read"] > long_prompt["over_tokens"]:
-            factor *= long_prompt["multiplier"]
-        if m["us_only"]:
-            factor *= 1.1
-        one_hour = min(m["cache_write_1h"], m["cache_write"])
-        usd = {
-            "input": m["input"] * price["input"],
-            "output": m["output"] * price["output"],
-            "cache_write": one_hour * price["cache_write_1h"] + (m["cache_write"] - one_hour) * price["cache_write_5m"],
-            "cache_read": m["cache_read"] * price["cache_read"],
-        }
         for k, v in usd.items():
-            cost[k] += v * factor / 1_000_000
+            cost[k] += v / 1_000_000
     return cost, sorted(unknown)
-
-
-def parse_ts(s: str | None) -> datetime | None:
-    try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
-    except ValueError:
-        return None
-
-
-def subagent_entries(transcript: Path, all_entries: list[dict], t0: datetime, t1: datetime) -> list[dict]:
-    """Subagent activity inside the slice's time window: sidechain lines in the
-    main file (older versions) and <session>/subagents/*.jsonl (newer)."""
-    found = [e for e in all_entries if e.get("isSidechain")]
-    sub_dir = transcript.with_suffix("") / "subagents"
-    if sub_dir.is_dir():
-        for p in sorted(sub_dir.glob("*.jsonl")):
-            found.extend(load_jsonl(p))
-    return [e for e in found if (ts := parse_ts(e.get("timestamp"))) and t0 <= ts <= t1]
 
 
 # ----------------------------------------------------------------- human edits
@@ -370,58 +261,8 @@ def plural(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
-def changed_lines(a: str, b: str) -> int:
-    ops = difflib.SequenceMatcher(None, a.splitlines(), b.splitlines(), autojunk=False).get_opcodes()
-    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in ops if tag != "equal")
-
-
-def claude_files(entries: list[dict], repo_root: Path) -> dict[str, dict]:
-    """Per file Claude wrote with Write/Edit: its last version (None if it can't
-    be reconstructed) and the lines someone else changed between Claude's edits."""
-    entries = sorted(entries, key=lambda e: e.get("timestamp") or "")
-    results = {b.get("tool_use_id"): (b, e.get("toolUseResult")) for e in entries if e.get("type") == "user"
-               for b in blocks(content_of(e)) if b.get("type") == "tool_result"}
-    files: dict[str, dict] = {}
-    done: set[str] = set()
-    for e in entries:
-        if e.get("type") != "assistant":
-            continue
-        for b in blocks(content_of(e)):
-            if b.get("type") != "tool_use" or b.get("name") not in ("Write", "Edit") or b.get("id") in done:
-                continue
-            result, detail = results.get(b["id"], (None, None))
-            if result is None or result.get("is_error"):
-                continue  # rejected, failed or never ran
-            done.add(b["id"])
-            inp, detail = b.get("input") or {}, detail if isinstance(detail, dict) else {}
-            try:
-                rel = Path(os.path.realpath(inp["file_path"])).relative_to(repo_root).as_posix()
-            except (KeyError, ValueError):
-                continue  # outside the repository
-            f = files.setdefault(rel, {"content": None, "between": 0})
-            before = detail.get("originalFile")
-            before = before if isinstance(before, str) else None
-            if f["content"] is not None and before is not None:
-                f["between"] += changed_lines(f["content"], before)
-            if b["name"] == "Write":
-                f["content"] = str(inp.get("content", ""))
-                continue
-            base = before if before is not None else f["content"]
-            # What Claude proposed: the result differs if the user changed it before accepting.
-            old, new = inp.get("old_string") or "", inp.get("new_string") or ""
-            if base is not None and old not in base:
-                old = detail.get("oldString") or old  # e.g. normalized quotes
-            if base is None or old not in base:
-                f["content"] = None
-            elif old:
-                f["content"] = base.replace(old, new) if inp.get("replace_all") else base.replace(old, new, 1)
-            else:
-                f["content"] = new
-    return files
-
-
 def measure_human_edits(files: dict[str, dict], log_file: str) -> tuple[str, str]:
-    """Compare the staged files with Claude's last versions -> (level, detail)."""
+    """Compare the staged files with the AI's last versions -> (level, detail)."""
     names = git("-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames",
                 "--diff-filter=d", "-z").split("\0")
     staged = [n for n in names if n and n != log_file]
@@ -436,9 +277,9 @@ def measure_human_edits(files: dict[str, dict], log_file: str) -> tuple[str, str
         compared, lines, edited = compared + 1, lines + n, edited + bool(n)
         total += len(f["content"].splitlines())
     if not compared:
-        return "unspecified", "no staged file to compare with Claude's edits"
+        return "unspecified", "no staged file to compare with AI edits"
     level = "none" if not lines else "minor" if lines <= max(MINOR_LINES, MINOR_SHARE * total) else "major"
-    detail = f"{plural(lines, 'line')} changed in {edited} of {plural(compared, 'file')} Claude edited"
+    detail = f"{plural(lines, 'line')} changed in {edited} of {plural(compared, 'file')} AI edited"
     if other:
         detail += f"; {plural(other, 'other file')} not compared"
     return level, detail
@@ -493,19 +334,37 @@ def lang_for(path: str) -> str:
     return LANG_BY_EXT.get(Path(path).suffix.lower(), "")
 
 
-def tool_summary(inp: dict) -> str:
-    for key in ("command", "file_path", "notebook_path", "pattern", "query", "url",
-                "description", "skill", "subject", "prompt"):
-        val = inp.get(key)
+def tool_summary(inp: dict, summary: str = "") -> str:
+    """One line. `summary` is what the client's reader suggests."""
+    for val in (summary, *(inp.get(key) for key in (
+            "command", "cmd", "file_path", "notebook_path", "pattern", "query", "url",
+            "description", "skill", "subject", "prompt"))):
         if isinstance(val, str) and val.strip():
             s = val.strip().splitlines()[0]
             return s if len(s) <= MAX_SUMMARY_CHARS else s[:MAX_SUMMARY_CHARS] + "…"
     return ""
 
 
+def changes_diff(changes: dict) -> str:
+    """The file changes of one apply_patch call as a single diff."""
+    out = []
+    for path, change in changes.items():
+        change = change if isinstance(change, dict) else {}
+        body = str(change.get("unified_diff") or change.get("content") or "")
+        mark = {"add": "+", "delete": "-"}.get(change.get("type"), "")
+        out += [f"--- {'/dev/null' if mark == '+' else path}",
+                f"+++ {'/dev/null' if mark == '-' else change.get('move_path') or path}"]
+        out += [mark + line for line in body.splitlines()]
+    return "\n".join(out)
+
+
 def render_tool_input(name: str, inp: dict) -> str:
-    if name == "Bash" and "command" in inp:
-        return fence(inp["command"], "bash")
+    if name in ("Bash", "exec_command") and isinstance(inp.get("cmd", inp.get("command")), str):
+        return fence(truncate(inp.get("cmd", inp.get("command"))), "bash")
+    if name == "apply_patch" and isinstance(inp.get("changes"), dict):
+        return fence(truncate(changes_diff(inp["changes"])), "diff")
+    if isinstance(inp.get("input"), str) and len(inp) == 1:  # free text instead of JSON arguments
+        return fence(truncate(inp["input"]), {"apply_patch": "diff", "exec": "javascript"}.get(name, ""))
     if name == "Edit" and "old_string" in inp:
         path = inp.get("file_path", "")
         diff = [f"--- {path}", f"+++ {path}"]
@@ -532,111 +391,61 @@ def tool_result_text(block: dict) -> str:
     return "\n".join(parts)
 
 
-def model_display_name(model_id: str) -> str:
-    """claude-opus-5-5 -> Claude Opus 5.5 (date suffixes are dropped)."""
-    parts = [p for p in model_id.split("-") if p and not re.fullmatch(r"\d{8}", p)]
-    if parts and parts[0] == "claude":
-        parts = parts[1:]
-    words = [p.capitalize() for p in parts if not p.isdigit()]
-    nums = [p for p in parts if p.isdigit()]
-    return " ".join(["Claude", *words, ".".join(nums)]).strip()
-
-
-def user_text(text: str) -> str:
-    name = COMMAND_NAME_RE.search(text) if text.lstrip().startswith("<command-") else None
-    if not name:
-        return text.strip()
-    args = COMMAND_ARGS_RE.search(text)
-    return f"`{(name.group(1).strip() + ' ' + (args.group(1).strip() if args else '')).strip()}`"
-
-
-def plain_output(text: str) -> str:
-    return re.sub(r"</?(?:local-command|bash)-(?:stdout|stderr|input)>", "", text).strip()
-
-
 def local_time(ts: str | None) -> str:
     t = parse_ts(ts)
     return t.astimezone().strftime("%H:%M") if t else ""
 
 
 def user_parts(e: dict) -> list[str]:
-    content = (e.get("attachment") or {}).get("prompt") if e.get("type") == "attachment" else content_of(e)
-    parts = [user_text(b.get("text", "")) if b.get("type") == "text" else "*[image]*"
-             for b in blocks(content) if b.get("type") in ("text", "image")]
+    parts = [b.get("text", "").strip() if b.get("type") == "text" else "*[image]*"
+             for b in blocks(content_of(e)) if b.get("type") in ("text", "image")]
     return [p for p in parts if p]
 
 
-REJECTED_RE = re.compile(r"^(?:The user doesn't want to (?:proceed|take)|Permission for this tool use was denied"
-                         r"(?=.*[Tt]he user said:)|The agent proposed a plan that was rejected)", re.S)
-
-
-def render_decision(name: str, inp: dict, text: str, result: dict, detail) -> tuple[str, str, str]:
-    """A tool call the user decided on -> (type, heading, visible Markdown).
-    The type is "" if the user had no say in it."""
-    rejected = bool(result.get("is_error") and REJECTED_RE.match(text))
-    said = re.search(r"[Tt]he user said:\s*(.*)", text, re.S) if rejected else None
-    feedback = said.group(1).strip() if said else ""
-    if name == "AskUserQuestion" and not result.get("is_error"):
-        detail = detail if isinstance(detail, dict) else {}
-        answers, notes, out = detail.get("answers"), detail.get("annotations") or {}, []
-        if not isinstance(answers, dict):
-            return "answers", "answered Claude's question", text
-        for q in inp.get("questions") or []:
-            question = q.get("question", "")
-            options = " · ".join(str(o.get("label", "")) for o in q.get("options") or [])
-            answer = answers.get(question)
-            answer = ", ".join(map(str, answer)) if isinstance(answer, list) else answer
-            out.append(f"**{question}**\n\n- Options: {options}\n- Answer: **{answer or '(no answer)'}**")
-            note = (notes.get(question) or {}).get("notes")
-            if note:
-                out[-1] += f"\n- Note: {note}"
-        return "answers", "answered Claude's question", "\n\n".join(out)
-    if name == "ExitPlanMode":
-        if rejected:
-            return "plans_rejected", "rejected the plan", feedback
-        if not result.get("is_error"):
-            return "plans_approved", "approved the plan", ""
-    if rejected and "stopped while running" not in text:
-        return "tool_calls_rejected", f"rejected `{name}` {tool_summary(inp)}".rstrip(), feedback
-    return "", "", ""
-
-
-def render_conversation(entries: list[dict]) -> tuple[str, Counter]:
+def render_conversation(entries: list[dict], client: str) -> tuple[str, Counter]:
     """-> (Markdown, number of decisions by type)"""
-    results = {b.get("tool_use_id"): (b, e.get("toolUseResult")) for e in entries if kind(e) == "tool_result"
+    module = CLIENTS[client]
+    assistant = module.ASSISTANT
+    results = {b.get("tool_use_id"): (b, e.get("toolUseResult")) for e in entries if e.get("kind") == "tool_result"
                for b in blocks(content_of(e)) if b.get("type") == "tool_result"}
     out: list[str] = []
     decisions: Counter = Counter()
     speaker = None
     for e in entries:
-        k, time = kind(e), local_time(e.get("timestamp"))
-        if e.get("type") == "system" and e.get("subtype") == "compact_boundary":
+        k, time = e.get("kind"), local_time(e.get("timestamp"))
+        if k == "compact":
             out.append("> *Context was compacted here.*")
         elif k == "prompt":
-            queued = " · sent while Claude was working" if e.get("type") == "attachment" else ""
+            queued = f" · sent while {assistant} was working" if e.get("queued") else ""
             out.append(f"### 🧑 User · {time}{queued}\n\n" + "\n\n".join(user_parts(e)))
         elif k == "command":
             out.append(f"### 🧑 User · {time}\n\n" + "\n\n".join(user_parts(e)))
         elif k == "shell":
-            out.append(f"### 🧑 User · {time} · shell command\n\n" + fence(plain_output(text_of(e)), "bash"))
+            out.append(f"### 🧑 User · {time} · shell command\n\n" + fence(text_of(e), "bash"))
         elif k == "output":
-            text = plain_output(text_of(e))
-            if text:
-                out.append("<details><summary>Output</summary>\n\n" + fence(truncate(text)) + "\n\n</details>")
+            if text_of(e):
+                out.append("<details><summary>Output</summary>\n\n" + fence(truncate(text_of(e))) + "\n\n</details>")
+        elif k == "answer":
+            decisions["answers"] += 1
+            answers = [a for b in blocks(content_of(e)) for a in b.get("answers") or []]
+            out.append(f"### 🧑 User · {time} · answered {assistant}'s question\n\n" + answers_text(answers))
         elif k == "interrupt":
             decisions["interruptions"] += 1
-            out.append(f"### 🧑 User · {time} · ⏹️ interrupted Claude")
+            out.append(f"### 🧑 User · {time} · ⏹️ interrupted {assistant}")
+        elif k == "declined":
+            decisions["tool_calls_rejected"] += 1
+            out.append(f"### 🧑 User · {time} · rejected a tool call")
         if k != "assistant":
-            speaker = speaker if k in ("", "tool_result") else "user"
+            speaker = speaker if k in ("", "tool_result", "usage", "edit", "compact") else "user"
             continue
         for b in blocks(content_of(e)):
             bt = b.get("type")
             text = (b.get(bt) or "").strip() if bt in ("text", "thinking") else ""
             if not text and bt != "tool_use":
                 continue
-            if speaker != "claude":
-                out.append(f"### 🤖 Claude · {time}")
-                speaker = "claude"
+            if speaker != "assistant":
+                out.append(f"### 🤖 {assistant} · {time}")
+                speaker = "assistant"
             if bt == "text":
                 out.append(text)
             elif bt == "thinking":
@@ -645,7 +454,7 @@ def render_conversation(entries: list[dict]) -> tuple[str, Counter]:
                 name, inp = b.get("name", "tool"), b.get("input") or {}
                 res, detail = results.get(b.get("id"), ({}, None))
                 res_text = tool_result_text(res).strip()
-                summary = tool_summary(inp)
+                summary = tool_summary(inp, b.get("summary", ""))
                 head = f"🔧 <b>{html.escape(name)}</b>" + \
                        (f" <code>{html.escape(summary)}</code>" if summary else "") + \
                        (" ⚠️" if res.get("is_error") else "")
@@ -657,7 +466,7 @@ def render_conversation(entries: list[dict]) -> tuple[str, Counter]:
                     continue
                 if name == "ExitPlanMode" and inp.get("plan"):
                     out.append("**📋 Proposed plan**\n\n" + str(inp["plan"]).strip())
-                decision, heading, visible = render_decision(name, inp, res_text, res, detail)
+                decision, heading, visible = module.decision(name, inp, res_text, res, detail, summary)
                 if decision:
                     decisions[decision] += 1
                     out.append(f"### 🧑 User · {heading}" + (f"\n\n{visible}" if visible else ""))
@@ -689,8 +498,10 @@ SECRET_PATTERNS: list[tuple[re.Pattern, str]] = [
      r"\1[REDACTED]"),
     # scheme://user:password@host
     (re.compile(r"\b([a-zA-Z][a-zA-Z0-9+.\-]*://[^\s:/@\"'<>]*:)[^\s/@\"'<>]+@"), r"\1[REDACTED]@"),
+    # A template literal can span lines and contain escaped backticks.
+    (re.compile(rf"""(?i)({SECRET_WORD}["']?\s*[:=]\s*`)(?:[^`\\]|\\[\s\S]){{6,}}"""), r"\1[REDACTED]"),
     # ENV_STYLE_SECRET=value, quoted or not
-    (re.compile(r"\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*=\\?[\"']?)[^\s'\"\\$]{6,}"),
+    (re.compile(r"\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*=\\?[\"']?)[^\s'\"`\\$]{6,}"),
      r"\1[REDACTED]"),
     # "password": "value"  /  apiKey = 'value'  /  \"password\": \"value\" (JSON inside a string);
     # the closing quote is optional because the text may be cut off
@@ -749,7 +560,9 @@ def yaml_str(s: str) -> str:
 def front_matter(meta: dict) -> str:
     lines = ["---"]
     for k, v in meta.items():
-        if isinstance(v, dict):
+        if v is None:
+            lines.append(f"{k}: null")
+        elif isinstance(v, dict):
             lines.append(f"{k}:")
             lines += [f"  {kk}: {vv}" for kk, vv in v.items()]
         elif isinstance(v, list):
@@ -762,10 +575,48 @@ def front_matter(meta: dict) -> str:
     return "\n".join(lines)
 
 
-def last_log_commit_time() -> datetime | None:
-    """Fallback for a fresh clone, where the local state does not exist yet."""
-    ts = git("log", "-1", "--format=%ct", "--diff-filter=A", "--", f":(glob){LOG_DIR}/[0-9]*.md", check=False)
-    return datetime.fromtimestamp(int(ts), timezone.utc) if ts else None
+def last_log_commit_time(field: str) -> datetime | None:
+    """Fallback for a fresh clone, where the local state does not exist yet:
+    when the last log with this front matter field was committed."""
+    commits = git("log", f"-G^{field}:", "--format=%x00%ct %H", "--name-only", "--diff-filter=A",
+                  "--", f":(glob){LOG_DIR}/[0-9]*.md", check=False)
+    for commit in commits.split("\0")[1:]:
+        head, *names = commit.split("\n")
+        ts, sha = head.split()
+        for name in filter(None, names):
+            # The conversation can contain such a line as well, e.g. if it quotes another log.
+            meta = git("show", f"{sha}:{name}", check=False).partition("\n---\n")[0]
+            if re.search(rf"^{field}:", meta, re.M):
+                return datetime.fromtimestamp(int(ts), timezone.utc)
+    return None
+
+
+def require_writable_git() -> None:
+    """Fail before anything has changed. Sandboxes such as Codex's keep .git read-only."""
+    try:
+        for path in (git_path("index").parent, git_path("objects"), git_path("ai-log")):
+            path.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=path):
+                pass
+        # A writable directory does not guarantee we can update an existing file.
+        path = git_path("ai-log/state.json")
+        if path.exists():
+            with path.open("r+b"):  # check actual access without truncating the pending state
+                pass
+    except OSError as err:
+        sys.exit(f"error: cannot write to {path} ({err.strerror}). Nothing was changed.\n"
+                 "In a sandbox, run the same command again with permission to write to the .git directory.")
+
+
+def write_and_stage(rel: str, document: str) -> None:
+    path = Path(rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(document, encoding="utf-8")
+    try:
+        git("add", "--", rel)
+    except SystemExit:  # e.g. another Git process holds the lock
+        path.unlink()
+        raise
 
 
 def remove_uncommitted_log(pending: dict) -> str:
@@ -794,7 +645,10 @@ def main() -> None:
     ap.add_argument("--slug", default="", help="short kebab-case name for the log file")
     ap.add_argument("--human-edits", default="", choices=("", *HUMAN_EDITS),
                     help="your own assessment; without it only the measurement counts")
-    ap.add_argument("--current-only", action="store_true", help="leave other sessions for a later commit")
+    ap.add_argument("--client", choices=CLIENTS, required=True, help="the client this is run from")
+    scope = ap.add_mutually_exclusive_group()
+    scope.add_argument("--both", action="store_true", help="also export the other clients' sessions")
+    scope.add_argument("--current-only", action="store_true", help="leave other sessions for a later commit")
     ap.add_argument("--message-stdin", action="store_true", help="read a proposed commit message from stdin")
     ap.add_argument("--dry-run", action="store_true", help="print the Markdown, change nothing")
     args = ap.parse_args()
@@ -812,32 +666,50 @@ def main() -> None:
         settle(state)
 
     # ---- what to export ----------------------------------------------------------
-    transcripts = repo_transcripts(repo_root)
-    current = find_transcript(args.session.strip(), transcripts)
-    cutoff = parse_ts(state["settled_at"]) or last_log_commit_time()
-    sessions = collect_sessions(current, transcripts, state, set(shared_config_lines("ignore-sessions.txt")), cutoff)
-    deferred = [s["id"] for s in sessions if s["id"] != current.stem] if args.current_only else []
+    ignored = set(shared_config_lines("ignore-sessions.txt"))
+    sessions = collect_sessions(args.client, repo_root, args.session.strip(), state, ignored, notes)
+    for other in CLIENTS if args.both else ():
+        if other != args.client:
+            sessions.extend(collect_sessions(other, repo_root, "", state, ignored, notes, required=False))
+    sessions.sort(key=lambda s: s["t0"])
+    deferred = [s["id"] for s in sessions if not s["current"]] if args.current_only else []
     sessions = [s for s in sessions if s["id"] not in deferred]
+    notes = list(dict.fromkeys(notes))
     if not sessions:
+        for note in notes:
+            print("Note: " + note, file=sys.stderr)
         print("Nothing to export: no new prompts since the last committed log.")
         return
-    if state["pending"] and not args.dry_run:
-        notes.append(remove_uncommitted_log(state["pending"]))
-        state["pending"] = None
+    clients = sorted({s["client"] for s in sessions})
+    for s in sessions:
+        s["label"] = cleaner.text(f"{s['client']}:{s['id']}" if args.both else s["id"])
 
     # ---- metadata ------------------------------------------------------------------
     pieces = [e for s in sessions for e in s["piece"]]
-    sub_entries = [e for s in sessions for e in s["sub"]]
     t0, t1 = min(s["t0"] for s in sessions), max(s["t1"] for s in sessions)
-    main_usage, sub_usage = usage_by_message(pieces), usage_by_message(sub_entries)
+    main_usage, sub_usage = session_usage(sessions, "piece"), session_usage(sessions, "sub")
     usage = {**sub_usage, **main_usage}
     tokens, sub_tokens = sum_tokens(usage), sum_tokens(sub_usage)
     pricing = load_pricing()
     cost, unpriced = estimate_cost(usage, pricing)
+    unpriced_names = [cleaner.text(name) for name in unpriced]
+    dates = [pricing[CLIENTS[c].PROVIDER]["as_of"] for c in clients]
+    pricing_date = ", ".join(dict.fromkeys(dates))
     total_cost = sum(cost.values())
-    models = sorted({m["model"] for m in usage.values()})
-    versions = sorted({e["version"] for e in pieces if e.get("version")})
-    efforts = list(dict.fromkeys(e["effort"] for e in pieces if e.get("type") == "assistant" and e.get("effort")))
+    incomplete = any("usage" in note.lower() or "token" in note.lower() for note in notes)
+    priced = any(m["model"] not in unpriced for m in usage.values()) or bool(total_cost)
+    cost_text = f"${total_cost:.2f}" if priced else "unavailable"
+    token_text = ("output {output}, input {input}, cache-write {cache_write}, cache-read {cache_read}".format(**tokens)
+                  if usage else "unavailable")
+    if usage and incomplete:
+        token_text += " (partial)"
+    # The models the user talked to, and those plus the subagents' models.
+    main_models = sorted({m["model"] for m in main_usage.values()} | {e["model"] for e in pieces if e.get("model")})
+    models = sorted({*main_models, *(m["model"] for m in sub_usage.values())})
+    versions = {c: ", ".join(sorted({e["version"] for s in sessions if s["client"] == c
+                                     for e in s["piece"] if e.get("version")})) for c in clients}
+    efforts = list(dict.fromkeys(e["effort"] for e in pieces if e.get("effort")))
+    main_models, models, efforts, versions = map(cleaner.deep, (main_models, models, efforts, versions))
     prompts = sum(count_prompts(s["piece"]) for s in sessions)
     tool_calls = Counter(b.get("name") for e in pieces if e.get("type") == "assistant"
                          for b in blocks(content_of(e)) if b.get("type") == "tool_use")
@@ -846,10 +718,10 @@ def main() -> None:
     decisions: Counter = Counter()
     parts = []
     for i, s in enumerate(sessions, 1):
-        markdown, d = render_conversation([cleaner.entry(e) for e in s["piece"]])
+        markdown, d = render_conversation([cleaner.entry(e) for e in s["piece"]], s["client"])
         decisions += d
         if len(sessions) > 1:
-            parts.append(f"## Session {i} of {len(sessions)} · {s['t0'].astimezone():%Y-%m-%d %H:%M}\n\n`{s['id']}`\n")
+            parts.append(f"## Session {i} of {len(sessions)} · {s['t0'].astimezone():%Y-%m-%d %H:%M}\n\n`{s['label']}`\n")
         parts.append(markdown)
 
     slug = re.sub(r"[^a-z0-9]+", "-", (args.slug or "session").lower()).strip("-")[:60] or "session"
@@ -860,28 +732,33 @@ def main() -> None:
     while Path(rel).exists() or ever_committed(rel):
         rel, n = f"{stem}-{n}.md", n + 1
 
-    cost_note = f" (without {', '.join(unpriced)}: no price known)" if unpriced else ""
+    cost_note = f" (unpriced usage: {', '.join(unpriced_names)})" if unpriced else ""
+    if incomplete and priced:
+        cost_note += " (partial)"
+    api_calls = None if any(m.get("aggregate") for m in main_usage.values()) or not main_usage else len(main_usage)
     meta = {
         "title": title,
         "date": local_end.isoformat(timespec="seconds"),
         "started": t0.astimezone().isoformat(timespec="seconds"),
-        "sessions": [s["id"] for s in sessions],
+        "sessions": [s["label"] for s in sessions],
+        "clients": clients,
+        "notes": notes,
         "models": models,
-        "claude_code_version": ", ".join(versions),
+        **{CLIENTS[c].VERSION_FIELD: v for c, v in versions.items()},
         "effort": ", ".join(efforts) or "unknown",
         "human_edits": args.human_edits or "unspecified",
         "human_edits_measured": "",
         "prompts": prompts,
         "decisions": {k: decisions[k] for k in
                       ("answers", "plans_approved", "plans_rejected", "tool_calls_rejected", "interruptions")},
-        "api_calls": len(main_usage),
+        "api_calls": api_calls,
         "subagent_api_calls": len(usage) - len(main_usage),
         "tool_calls": sum(tool_calls.values()),
-        "tokens": tokens,
+        "tokens": tokens if usage else None,
         "tokens_subagents": sub_tokens,
-        "cost_usd_estimate": round(total_cost, 4),
-        "cost_unpriced_models": unpriced,
-        "pricing_as_of": pricing["as_of"],
+        "cost_usd_estimate": round(total_cost, 4) if priced else None,
+        "cost_unpriced_models": unpriced_names,
+        "pricing_as_of": pricing_date,
     }
     decision_line = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in decisions.items()) or "none recorded"
     summary = "\n".join([
@@ -889,24 +766,26 @@ def main() -> None:
         "",
         "| | |",
         "|---|---|",
-        f"| Session(s) | {', '.join('`' + s['id'] + '`' for s in sessions)} |",
+        f"| Session(s) | {', '.join('`' + s['label'] + '`' for s in sessions)} |",
         f"| Time | {t0.astimezone():%Y-%m-%d %H:%M} – {local_end:%Y-%m-%d %H:%M} |",
         f"| Model(s) | {', '.join(models) or 'unknown'} |",
-        f"| Claude Code | {', '.join(versions) or 'unknown'} |",
+        *(f"| {CLIENTS[c].NAME} | {v or 'unknown'} |" for c, v in versions.items()),
         f"| Effort | {meta['effort']} |",
         f"| Prompts | {prompts} |",
         f"| Other user decisions | {decision_line} |",
         f"| Human edits | {human_edits_text(args.human_edits)} |",
-        f"| API calls | {len(main_usage)} (+ {meta['subagent_api_calls']} by subagents) |",
+        f"| API calls | {api_calls or 'unknown'} (+ {meta['subagent_api_calls']} by subagents) |",
         f"| Tool calls | {', '.join(f'{k} × {v}' for k, v in tool_calls.most_common()) or 'none'} |",
-        f"| **Estimated cost** | **${total_cost:.2f}**{cost_note} |",
+        f"| **Estimated cost** | **{cost_text}**{cost_note} |",
         "",
         "| Tokens | Count | Estimated cost |",
         "|---|---:|---:|",
-        *(f"| {label} | {tokens[k]:,} | ${cost[k]:.2f} |" for k, label in TOKEN_LABELS.items()),
+        *(f"| {label} | {format(tokens[k], ',') if usage else 'unknown'} | "
+          f"{'$' + format(cost[k], '.2f') if priced else 'unknown'} |" for k, label in TOKEN_LABELS.items()),
         "",
-        f"<sub>Subagents included. API list prices as of {pricing['as_of']}; a subscription is billed differently.</sub>",
+        f"<sub>Known subagents included. API list prices as of {pricing_date}; a subscription is billed differently.</sub>",
         "",
+        *(f"> {note}\n" for note in notes),
         "## Conversation",
         "",
         "",
@@ -917,44 +796,46 @@ def main() -> None:
         print(document)
         return
 
-    Path(rel).parent.mkdir(parents=True, exist_ok=True)
-    Path(rel).write_text(document, encoding="utf-8")
-    git("add", "--", rel)
+    require_writable_git()
+    files = file_versions(sessions, repo_root)
+    write_and_stage(rel, document)
+    if state["pending"] and state["pending"]["log_file"] != rel:
+        notes.append(remove_uncommitted_log(state["pending"]))
 
     # ---- hand over to the Git hooks --------------------------------------------------
     trailers = [f"AI-Transcript: {rel}"]
-    trailers += [f"AI-Session: {s['id']}" for s in sessions]
+    trailers += [f"AI-Session: {s['label']}" for s in sessions]
     trailers += [
-        f"AI-Model: {', '.join(models) or 'unknown'}",
+        f"AI-Client: {', '.join(CLIENTS[c].NAME for c in clients)}",
+        f"AI-Model: {', '.join(main_models) or 'unknown'}",
         f"AI-Effort: {meta['effort']}",
         f"AI-Prompts: {prompts}",
-        "AI-Tokens: output {output}, input {input}, cache-write {cache_write}, cache-read {cache_read}".format(**tokens),
-        f"AI-Cost-Estimate: {total_cost:.2f} USD{cost_note}",
+        f"AI-Tokens: {token_text}",
+        "AI-Cost-Estimate: " + (f"{total_cost:.2f} USD" if priced else "unavailable") + cost_note,
     ]
     state["pending"] = {
         "log_file": rel,
         "sha256": file_hash(Path(rel)),
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "markers": {s["id"]: s["end"] for s in sessions},
-        "deferred": deferred,
+        "updates": {c: {"markers": {s["id"]: s["end"] for s in sessions if s["client"] == c},
+                        "deferred": deferred} for c in clients},
         "message": proposal,
         "trailers": trailers,
-        "co_authors": [f"Co-Authored-By: {model_display_name(m)} <noreply@anthropic.com>" for m in models],
         "declared_human_edits": args.human_edits,
         "human_edits": human_edits_text(args.human_edits),
-        "claude_files": claude_files(pieces + sub_entries, repo_root),
+        "files": files,
     }
     save_state(state)
 
     # ---- report ----------------------------------------------------------------------
     print(f"Wrote and staged {rel}")
-    print(f"  {plural(prompts, 'prompt')}, {plural(document.count('[REDACTED'), 'redaction')}, estimated cost ${total_cost:.2f}{cost_note}")
-    print("  tokens: " + ", ".join(f"{tokens[k]:,} {label.lower()}" for k, label in TOKEN_LABELS.items()))
+    print(f"  {plural(prompts, 'prompt')}, {plural(document.count('[REDACTED'), 'redaction')}, estimated cost {cost_text}{cost_note}")
+    print("  tokens: " + token_text)
     print(f"  sessions in this log: {len(sessions)}")
     for s in sessions:
-        first = next((" ".join(user_parts(cleaner.entry(e))) for e in s["piece"] if kind(e) == "prompt"), "(commands only)")
+        first = next((" ".join(user_parts(cleaner.entry(e))) for e in s["piece"] if e.get("kind") == "prompt"), "(commands only)")
         first = " ".join(first.split())
-        print(f"    {s['id']}{' (current)' if s['id'] == current.stem else ''}: {first[:70]}{'…' if len(first) > 70 else ''}")
+        print(f"    {s['label']}{' (current)' if s['current'] else ''}: {first[:70]}{'…' if len(first) > 70 else ''}")
     if deferred:
         print(f"  left for a later commit: {', '.join(deferred)}")
     for note in notes:

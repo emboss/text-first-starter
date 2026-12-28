@@ -1,0 +1,27 @@
+"""The supported AI clients, one module each. The exporter knows them only through this interface:
+
+  NAME, ASSISTANT       "Claude Code" (the program) and "Claude" (who speaks in the log)
+  PROVIDER              key in pricing.json
+  VERSION_FIELD         front matter field for the client version; also identifies the client's logs
+
+  discover(root, session, notes)            -> ({session id: path}, {parent id: [child path]})
+      Sessions started in this repository, plus `session` wherever it was started.
+  read(path, paths, notes)                  -> entries (see below)
+  subagents(s, children, ignored, notes)    -> entries of subagents active during session s
+  usage(entries)                            -> {response id: token counts and model}
+  price(usage, rates)                       -> {category: USD per million tokens x tokens}, None if unknown
+  edit_tracker(entries, root)               -> function(entry, files) that updates the AI's last file versions
+  decision(name, inp, text, result, detail, summary)
+                                            -> (type, heading, visible Markdown) of a tool call the user decided on
+
+An entry has a uuid, a timestamp, a type ("user" or "assistant"), message.content in blocks, and optionally
+effort, model and version. Its kind is one of: prompt, command, shell, output (of those two), answer,
+interrupt, declined, compact, tool_result, assistant, usage, edit, or "" for anything else.
+`skill` marks turns that run this skill. Entries hold complete content: nothing may be cut off
+before Cleaner.entry() has masked the secrets. Whatever a reader leaves out goes into `notes`.
+
+A new client needs a module here, an entry in CLIENTS and in pricing.json, and its own skill file.
+"""
+from . import claude, codex
+
+CLIENTS = {"claude": claude, "codex": codex}

@@ -31,7 +31,7 @@ def pre_commit(state: dict, pending: dict) -> None:
     if not log.exists() or not log_is_being_added(pending):
         return
     declared = pending["declared_human_edits"]
-    level, detail = measure_human_edits(pending["claude_files"], pending["log_file"])
+    level, detail = measure_human_edits(pending.get("files", pending.get("claude_files", {})), pending["log_file"])
     untouched = file_hash(log) == pending["sha256"]
     log.write_text(update_log_human_edits(log.read_text(encoding="utf-8"), declared, level, detail), encoding="utf-8")
     git("add", "--", str(log))  # also picks up manual corrections to the log
@@ -49,7 +49,7 @@ def prepare_commit_msg(pending: dict, msg_file: str, source: str = "", *_) -> No
     if not source:  # plain `git commit`: the editor opens with our message
         if pending["message"]:
             trailers.append("AI-Message-Draft: yes")
-        text = (pending["message"] or SUBJECT_PLACEHOLDER) + "\n\n" + "\n".join(trailers + pending["co_authors"]) + "\n"
+        text = (pending["message"] or SUBJECT_PLACEHOLDER) + "\n\n" + "\n".join(trailers) + "\n"
         path.write_text(text + path.read_text(encoding="utf-8"), encoding="utf-8")
         return
     # -m, -F, --amend, commit.template: keep that message, only add the trailers.
@@ -57,7 +57,7 @@ def prepare_commit_msg(pending: dict, msg_file: str, source: str = "", *_) -> No
     single = "addIfDifferent" if source == "commit" else "replace"
     sessions = [t for t in trailers if t.startswith("AI-Session:")]
     for if_exists, group in ((single, [t for t in trailers if t not in sessions]),
-                             ("addIfDifferent", sessions + pending["co_authors"])):
+                             ("addIfDifferent", sessions)):
         cmd = ["git", "interpret-trailers", "--in-place", "--where", "end", "--if-exists", if_exists]
         subprocess.run([*cmd, *(a for t in group for a in ("--trailer", t)), msg_file], check=True)
 

@@ -8,6 +8,7 @@ Read these first; they are not repeated here:
 ## Rules that must keep holding
 
 - **Never commit on the user's behalf.** The export writes and stages one log file, nothing else.
+- **No `Co-Authored-By` lines.** Do not add co-author trailers or similar lines to the commit message.
 - **Clean before rendering.** Transcript entries go through `Cleaner.entry()` before anything is shortened.
   Truncating first can cut a secret in half so that no pattern matches it anymore. This was a real leak.
 - **Never drop conversation silently.** Whatever is left out, shortened or not measurable is stated in the log, the script output or the docs.
@@ -15,6 +16,8 @@ Read these first; they are not repeated here:
 - **Hooks must not get in the way.** They act only if the prepared log is newly added in this very commit.
   An error in a hook prints a warning and lets the commit through. The only intended refusal is a missing subject line.
 - **Standard library only, Python 3.9 syntax**, in the scripts and in the tests.
+- **Client details stay in `.ai-commit/clients/`.** The exporter and the hooks work through the interface described in its `__init__.py`,
+  without asking which client it is. The one exception migrates state from the Claude-only version.
 
 ## Easy to miss
 
@@ -22,9 +25,12 @@ Read these first; they are not repeated here:
   Never print it or copy it anywhere.
 - A log is marked as committed in two places: by the `post-commit` hook and again at the next export.
   The second covers commits made while the hooks were inactive. Keep both.
+- Codex keeps `.git` read-only in its sandbox. The export checks for write access before it changes anything;
+  new steps that change files belong after that check.
+- A reader may reshape text, but must not shorten it: masking happens later.
 - The `pre-commit` hook fills in the human edits by searching the log for the `human_edits` lines, the `| Human edits |` row
   and the `## Conversation` heading. Changing these in the export breaks the hook.
-- Transcript entries are undocumented and differ between Claude Code versions. Read fields defensively and
+- Transcript entries of all clients are undocumented and differ between versions. Read fields defensively and
   keep support for older shapes.
 
 ## What belongs together
@@ -32,10 +38,11 @@ Read these first; they are not repeated here:
 | Change | Also update |
 |---|---|
 | Front matter, trailers or log layout | `doc/ai-log/README.md`, the example in `README.md`, tests. Committed logs are not migrated, so prefer adding fields to renaming them |
-| Script options or skill arguments | `SKILL.md`, the argument table in `doc/ai-log/README.md`, the usage section in `README.md` |
+| Script options or skill arguments | Both skill files (`.claude/skills/ai-commit/SKILL.md`, `.agents/skills/ai-commit/SKILL.md`), the argument table in `doc/ai-log/README.md`, the usage section in `README.md` |
 | Secret patterns | `test_redaction.py`: one case that must be masked **and** similar ordinary code that must stay unchanged |
-| Prices | `as_of` in `pricing.json`. Take prices from the linked page, never from memory. `test_cost.py` contains some of them |
+| Prices | The provider's `as_of` in `.ai-commit/pricing.json`. Take prices from the linked page, never from memory. `test_cost.py` contains some of them |
 | Thresholds for human edits | The table in `doc/ai-log/README.md` |
+| A new client | Follow "Adding a client" in `README.md` |
 
 ## Working here
 

@@ -1,8 +1,8 @@
 # ai-commit
 
-A [Claude Code](https://claude.com/claude-code) skill that documents the AI conversation behind a Git commit.
+A skill for [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex/) that documents the AI conversation behind a Git commit.
 
-`/ai-commit` exports the conversation since the last commit to a Markdown file, stages it and prepares a commit message that points to it.
+`/ai-commit` (Claude Code) or `$ai-commit` (Codex) exports the conversation since the last committed log to a Markdown file, stages it and prepares a commit message that points to it.
 You review, write the message and commit. The skill itself never commits.
 
 ## Purpose
@@ -10,7 +10,7 @@ You review, write the message and commit. The skill itself never commits.
 A diff shows what changed, but not how it came about. With AI-assisted development, the prompts, the decisions and the dead ends
 are often the more instructive part. This skill makes them part of the project history:
 
-- **Transparent:** readers can follow the complete dialogue behind every commit: prompts, replies, your decisions,
+- **Transparent:** readers can follow the recorded dialogue behind every commit: prompts, replies, your decisions,
   the model, tokens, estimated cost, and how much was edited by hand.
 - **Little overhead:** one command before you commit. Everything except the optional message proposal is done by a script, not by the model.
 - **You stay in charge:** the commit message is yours. Nothing is committed until you have had the chance to review the log.
@@ -24,27 +24,31 @@ Players asked for a way back after a wrong click.
 
 AI-Transcript: doc/ai-log/2026-11-14-1834-add-undo.md
 AI-Session: 3f2c1d8e-…
+AI-Client: Claude Code
 AI-Model: claude-opus-5-6
 AI-Effort: high
 AI-Prompts: 4
 AI-Tokens: output 23456, input 12345, cache-write 100000, cache-read 1098766
 AI-Cost-Estimate: 1.54 USD
-Human-Edits: minor (measured: 7 lines changed in 2 of 5 files Claude edited)
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
 ```
 
 ## Installation
 
-Requirements: Claude Code, Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
+Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
 
 1. Copy these into the root of your repository:
 
    | Path | Purpose |
    |---|---|
-   | `.claude/skills/ai-commit/` | The skill and its scripts |
+   | `.ai-commit/` | The scripts, shared by all clients |
+   | `.claude/skills/ai-commit/` | The skill for Claude Code, if you use it |
+   | `.agents/skills/ai-commit/` | The skill for Codex, if you use it |
    | `.githooks/` | Git hooks that insert the message and measure human edits |
    | `doc/ai-log/README.md` | Explains the logs to readers of your repository |
    | `.gitattributes` | Collapses the logs in diffs on GitHub. If you already have this file, add the line to it |
+
+   If you are updating from a version with `.claude/skills/ai-commit/scripts/`, delete that folder and replace `.githooks/` as well.
 
 2. Activate the hooks, once per clone:
 
@@ -56,44 +60,55 @@ Requirements: Claude Code, Git and Python 3.9+ (standard library only). Develope
 
 ## Usage
 
-```
-/ai-commit                  you write the commit message
-/ai-commit message          Claude proposes a message, which you can edit
-/ai-commit minor            your own assessment of the human edits (none, minor, major)
-/ai-commit current          export only this session, not parallel ones
-```
+| Claude Code | Codex | Effect |
+|---|---|---|
+| `/ai-commit` | `$ai-commit` | You write the commit message |
+| `/ai-commit message` | `$ai-commit message` | Review a proposed message |
+| `/ai-commit minor` | `$ai-commit minor` | Declare your own assessment (`none`, `minor`, `major`) |
+| `/ai-commit current` | `$ai-commit current` | Export only this session |
+| `/ai-commit both` | `$ai-commit both` | Include both clients in a single log |
+
+The default includes all eligible sessions of the invoking client in this repository. Combine options in any order,
+e.g. `$ai-commit message minor`. Choose at most one of `current` and `both`.
+
+Codex asks for approval to run the export outside its sandbox, because the sandbox keeps `.git` read-only.
 
 Then skim the log, stage your code and run `git commit`.
 
 **Before you publish a log, read it.** Common secret formats are masked, but that is a safety net, not a guarantee.
-The first log also covers every earlier Claude Code session in the repository.
+The first log for each client can include earlier sessions in the repository.
 
-[doc/ai-log/README.md](doc/ai-log/README.md) describes the arguments, the log format, redaction, cost and the measurement of human edits, including their limits.
+[The log guide](doc/ai-log/README.md) explains the arguments, metadata, redaction, costs and limits of human edit measurement.
 
 ## How it works
 
-1. **`/ai-commit`** ([SKILL.md](.claude/skills/ai-commit/SKILL.md)): Claude picks a name for the log, writes the proposal if you asked for one, and runs the export script.
-2. **`export_transcript.py`** reads the session transcripts Claude Code keeps under `~/.claude/projects/`, masks secrets,
-   writes and stages the log, and stores the prepared message in `.git/ai-log/state.json`.
-3. **`git commit`** runs the hooks in `.githooks/`, which call `commit_hooks.py`. It compares the staged files with Claude's last versions,
-   inserts the message and trailers, and refuses a commit without a subject. Commits without a new log are left alone.
-
-```
-.claude/skills/ai-commit/
-  SKILL.md                      instructions for Claude
-  scripts/export_transcript.py  the export
-  scripts/commit_hooks.py       the Git hooks' logic
-  scripts/pricing.json          API list prices for the cost estimate
-.githooks/                      thin wrappers around commit_hooks.py
-doc/ai-log/                     the logs and their documentation
-tests/                          the test suite
-```
+1. The [Claude skill](.claude/skills/ai-commit/SKILL.md) or [Codex skill](.agents/skills/ai-commit/SKILL.md)
+   picks a slug, optionally drafts a message and invokes the same Python exporter.
+2. [`.ai-commit/export_transcript.py`](.ai-commit/export_transcript.py) selects new conversation, masks secrets,
+   renders and stages one log, and saves the prepared message locally. Each skill passes its client and session,
+   e.g. `--client codex --session "$CODEX_THREAD_ID"`. Options `--current-only` and `--both` correspond to the table above.
+   Everything specific to a client is in its module in [`.ai-commit/clients/`](.ai-commit/clients/).
+3. At commit time the hooks in `.githooks/` call `commit_hooks.py` to compare staged files with known AI edits,
+   insert the message and trailers, and require a subject. The AI is named in `AI-Model`, never as a co-author.
 
 ### Maintenance
 
-- **Prices:** `pricing.json` is updated by hand from the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing). Change `as_of` as well.
-  Models without a price are named in the log, not guessed.
-- **Transcript format:** it is internal to Claude Code and can change with any version. After an update, run the real-session test below.
+- **Prices** are updated by hand in `.ai-commit/pricing.json`, with one block per provider, from the linked
+  [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and
+  [OpenAI](https://developers.openai.com/api/docs/pricing/) pages. Update the provider's `as_of` date.
+- **Transcript formats** are internal and may change. The Codex reader follows the
+  [rollout records](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs)
+  and [persistence rules](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs).
+  After a client upgrade, use the optional dry run below.
+
+### Adding a client
+
+1. Write a module in `.ai-commit/clients/`. The interface is described in [`__init__.py`](.ai-commit/clients/__init__.py). Register it there in `CLIENTS`.
+2. Add its provider with `source`, `as_of` and `models` to `pricing.json`, unless the provider is already there.
+3. Add a skill file that runs the export with `--client <name>` and list it in `tests/test_skills.py`.
+4. Add a session builder to `tests/helpers.py` and concrete classes for the shared tests in `test_export.py` and `test_commit.py`.
+
+The option `both` includes every registered client.
 
 ## Tests
 
@@ -101,20 +116,24 @@ tests/                          the test suite
 python3 -m unittest discover -s tests
 ```
 
-The suite needs only Python and Git, no API access and no Claude Code. It takes about 15 seconds.
+The suite needs only Python and Git, no API access or installed AI clients. It takes about 40 seconds.
+Use `-k Codex` or `-k Claude` to select client-specific classes. Run the full suite to include mixed and shared tests.
 
 | File | Covers |
 |---|---|
 | `test_redaction.py` | Secret formats that must be masked, ordinary code that must stay unchanged, paths, control characters |
-| `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models |
-| `test_export.py` | What ends up in a log: prompts, decisions, several sessions, `current`, re-runs, dry run |
+| `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models, layout of the price list |
+| `test_export.py` | What ends up in a log: prompts, several sessions, `current`, re-runs, dry run, a read-only `.git` |
 | `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
-| `helpers.py` | The throwaway repository and a builder for fake Claude Code sessions |
+| `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, usage, subagents and recorded diffs |
+| `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
+| `test_skills.py` | The commands in the skill files: script path, options, permission rule, no automatic start |
+| `helpers.py` | The throwaway repository and synthetic session builders for both clients |
 
 ### The throwaway repository
 
 The export and commit tests don't mock Git. Each one creates a temporary repository, installs the skill and the hooks from this project in it,
-writes fake session transcripts and makes real commits. Home directory, Git configuration and Claude Code folder are temporary too,
+writes fake session transcripts and makes real commits. Home directory, Git configuration and both client directories are temporary too,
 so your own are neither read nor changed. Everything is deleted afterwards.
 
 To look at the generated logs and commits yourself, keep the repositories. Their paths are printed:
@@ -125,25 +144,31 @@ AI_COMMIT_KEEP=1 python3 -m unittest discover -s tests -k test_proposal_can_be_a
 
 ### Test with a real session
 
-The fake transcripts can't reveal a change in Claude Code's format. This optional test does a dry run on one of your own sessions.
+The fake transcripts can't reveal a change in either client's format. This optional test does a dry run on one of your own sessions.
 It changes nothing and doesn't print the conversation, but this project has to be a Git repository:
 
 ```bash
 AI_COMMIT_REAL_SESSION=<session id> python3 -m unittest discover -s tests -k RealSession
+AI_COMMIT_REAL_CODEX_SESSION=<thread id> python3 -m unittest discover -s tests -k RealSession
 ```
 
-The session id is the name of a `.jsonl` file under `~/.claude/projects/`.
+Use the Claude transcript filename without `.jsonl`, or the Codex thread ID (`session_meta.id`).
+The session must contain new conversation. These checks capture the output privately.
 
 ### Not covered
 
-The tests start at the export script. Whether Claude follows `SKILL.md`, e.g. handles the arguments correctly or writes a good proposal, has to be checked by hand.
+Apart from the commands in the skill files, the tests start at the export script. Whether either client follows `SKILL.md`, e.g. handles the arguments correctly or writes a good proposal, has to be checked by hand.
 
 ### Adding a test
+
+Add shared scenarios to the existing mixins in `test_export.py` and `test_commit.py`. Each has concrete Claude and Codex
+test classes. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
+A standalone case uses Claude by default. Set `client = "codex"` on the test class to switch.
 
 ```python
 class MyTest(RepoTestCase):
     def test_something(self):
-        session = self.repo.session("a").user("A prompt").write("a.txt", "from Claude\n")
+        session = self.repo.session("a").user("A prompt").write("a.txt", "from AI\n")
         self.repo.write("a.txt", "changed by hand\n")
         self.repo.export(session)
         self.repo.git("add", "-A")
