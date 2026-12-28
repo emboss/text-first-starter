@@ -6,12 +6,81 @@ import os
 import re
 from pathlib import Path
 
-from transcript import (TOKEN_FIELDS, answers_text, blocks, changed_lines, content_of, load_jsonl, parse_ts,
-                        text_of)
+from transcript import (TOKEN_FIELDS, answers_text, blocks, changed_lines, content_of, load_jsonl, message_of,
+                        parse_ts, text_of, type_name)
 
 NAME, ASSISTANT, PROVIDER = "Claude Code", "Claude", "anthropic"
 VERSION_FIELD = "claude_code_version"
 SKILL_NAME = "ai-commit"
+
+
+# What transcripts consist of, see "When a format changes" in README.md.
+USED = frozenset(("user", "assistant", "attachment/queued_command", "system/compact_boundary"))
+IGNORED = frozenset((
+    # Bookkeeping without conversation. "summary" and "progress" come from older versions.
+    "ai-title", "api-request", "api-request-blob", "api-request-route", "api-request-shape", "atis-latch",
+    "call-started", "cost-state", "custom-title", "data-flow-records", "declined-call", "derived-from",
+    "file-history-delta", "file-history-snapshot", "last-prompt", "mode", "permission-mode", "progress",
+    "queue-operation", "session-owner", "summary", "tools-used",
+    "system/away_summary", "system/informational", "system/turn_duration",
+    # Context that Claude Code adds by itself
+    *("attachment/" + name for name in (
+        "agent_listing_delta", "already_read_file", "auto_mode", "command_permissions", "compact_file_reference",
+        "credential_org", "critical_system_reminder", "date", "deferred_tools_delta", "deferred_tools_record",
+        "diagnostics", "edited_text_file", "environment", "file", "instructions", "invoked_skills",
+        "mcp_instructions_delta", "model", "opened_file_in_ide", "plan_mode", "plan_mode_exit", "prompt_snapshot",
+        "remote_session_change", "session_context", "skill_listing", "total_tokens_reminder"))))
+BLOCKS = {"user": {"text", "image", "tool_result"},
+          "assistant": {"text", "thinking", "redacted_thinking", "tool_use"},
+          "tool_result": {"text", "image", "tool_reference"}}
+ORIGINS = {"human", "task-notification"}
+QUEUED = {"prompt", "task-notification"}
+# Objects whose fields check_formats.py compares as well
+INSIDE = {"message", "message.usage", "message.usage.cache_creation", "attachment", "attachment.origin", "origin"}
+
+
+def record_type(e: dict) -> str:
+    if e.get("type") == "system":
+        return type_name("system", e.get("subtype"))
+    if e.get("type") == "attachment":
+        return type_name("attachment", (e.get("attachment") or {}).get("type"))
+    return type_name(e.get("type"))
+
+
+def record_version(e: dict) -> str:
+    return e["version"] if isinstance(e.get("version"), str) else ""
+
+
+def unknown(e: dict) -> list[str]:
+    """Names of everything in this entry that the reader has no rule for."""
+    name = record_type(e)
+    if name not in USED:
+        return [] if name in IGNORED else [name]
+    if e.get("isMeta") or e.get("isCompactSummary"):
+        return []
+    found = []
+    source = e.get("attachment") if name.startswith("attachment/") else e
+    origin = (source.get("origin") or {}).get("kind", "human")
+    if origin not in ORIGINS:
+        found.append(f"{name}.origin/{type_name(origin)}")
+    if source is not e and source.get("commandMode", "prompt") not in QUEUED:
+        found.append(f"{name}.commandMode/{type_name(source['commandMode'])}")
+    if name in BLOCKS:
+        found += unknown_blocks(name, content_of(e)) if "content" in message_of(e) else [f"{name} without message.content"]
+    return found
+
+
+def unknown_blocks(owner: str, content) -> list[str]:
+    if isinstance(content, str) or content is None:
+        return []
+    found = []
+    for b in content if isinstance(content, list) else [content]:
+        t = b.get("type") if isinstance(b, dict) else None
+        if t not in BLOCKS[owner]:
+            found.append(f"{owner}.content/{type_name(t)}")
+        elif t == "tool_result":
+            found += unknown_blocks(t, b.get("content"))
+    return found
 
 
 def claude_home() -> Path:
@@ -32,6 +101,11 @@ def started_in(path: Path, repo_root: Path) -> bool:
     return False
 
 
+def transcripts() -> list[Path]:
+    projects = claude_home() / "projects"
+    return sorted([*projects.glob("*/*.jsonl"), *projects.glob("*/*/subagents/*.jsonl")])
+
+
 def discover(root: Path, session: str, notes: list[str]) -> tuple[dict[str, Path], dict]:
     projects = claude_home() / "projects"
     prefix = re.sub(r"[^A-Za-z0-9]", "-", str(root))
@@ -43,9 +117,11 @@ def discover(root: Path, session: str, notes: list[str]) -> tuple[dict[str, Path
 
 
 def read(path: Path, paths: dict, notes: list[str]) -> list[dict]:
-    entries = load_jsonl(path)
+    entries = load_jsonl(path, notes)
     for e in entries:
         k = kind(e)
+        e["unknown"] = unknown(e)
+        e["synthetic"] = str(message_of(e).get("model")).startswith("<")  # not from the API
         e["skill"] = is_skill_invocation(e)  # needs the original text
         if e.get("subtype") == "compact_boundary":
             k = "compact"
@@ -109,7 +185,7 @@ def usage(entries: list[dict]) -> dict[str, dict]:
     for e in entries:
         if e.get("type") != "assistant":
             continue
-        msg = e.get("message") or {}
+        msg = message_of(e)
         counts, model = msg.get("usage"), msg.get("model")
         if not counts or not model or model.startswith("<"):
             continue  # "<synthetic>" = locally generated, no API call

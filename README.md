@@ -99,14 +99,37 @@ The first log for each client can include earlier sessions in the repository.
 - **Transcript formats** are internal and may change. The Codex reader follows the
   [rollout records](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs)
   and [persistence rules](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs).
-  After a client upgrade, use the optional dry run below.
+  See [When a format changes](#when-a-format-changes).
+
+### When a format changes
+
+Every export checks what it reads. It names entry types that a reader has no rule for, e.g.
+`` Unknown Claude Code entries were left out: `user_v2` (12×), version 2.1.400. ``, and reports conversations that don't add up:
+replies without tokens or prompts, tool calls without results. These notes are printed and also written to the log.
+
+For details, or after a client update, check all your local transcripts at once:
+
+```bash
+python3 .ai-commit/check_formats.py
+```
+
+It reads the transcripts of **all your projects** on this machine and prints only names, counts and versions, never conversation.
+It reports unknown types, fields that disappeared or changed compared with `formats.json`, and sessions that can't be read or don't add up.
+New fields are listed for information. The exit code is 1 if something needs attention. To adapt a reader:
+
+1. Get a record with all text masked: `python3 .ai-commit/check_formats.py --sample user_v2`.
+   Field names are kept, so read it before you share or commit it.
+2. Use it to write a failing test in `test_claude.py` or `test_codex.py`.
+3. In the client's module in `.ai-commit/clients/`, handle the type and add it to `USED`, or add it to `IGNORED` if it is no conversation.
+4. Once the check has nothing else to complain about, accept the current fields with `--update` and commit `formats.json`.
 
 ### Adding a client
 
 1. Write a module in `.ai-commit/clients/`. The interface is described in [`__init__.py`](.ai-commit/clients/__init__.py). Register it there in `CLIENTS`.
+   Then run `check_formats.py --client <name>` until every type is either used or ignored, and `--update` to add it to `formats.json`.
 2. Add its provider with `source`, `as_of` and `models` to `pricing.json`, unless the provider is already there.
 3. Add a skill file that runs the export with `--client <name>` and list it in `tests/test_skills.py`.
-4. Add a session builder to `tests/helpers.py` and concrete classes for the shared tests in `test_export.py` and `test_commit.py`.
+4. Add a session builder to `tests/helpers.py` and concrete classes for the shared tests in `test_export.py`, `test_commit.py` and `test_formats.py`.
 
 The option `both` includes every registered client.
 
@@ -116,7 +139,7 @@ The option `both` includes every registered client.
 python3 -m unittest discover -s tests
 ```
 
-The suite needs only Python and Git, no API access or installed AI clients. It takes about 40 seconds.
+The suite needs only Python and Git, no API access or installed AI clients. It takes about a minute.
 Use `-k Codex` or `-k Claude` to select client-specific classes. Run the full suite to include mixed and shared tests.
 
 | File | Covers |
@@ -127,6 +150,7 @@ Use `-k Codex` or `-k Claude` to select client-specific classes. Run the full su
 | `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
 | `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, usage, subagents and recorded diffs |
 | `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
+| `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
 | `test_skills.py` | The commands in the skill files: script path, options, permission rule, no automatic start |
 | `helpers.py` | The throwaway repository and synthetic session builders for both clients |
 
@@ -142,18 +166,9 @@ To look at the generated logs and commits yourself, keep the repositories. Their
 AI_COMMIT_KEEP=1 python3 -m unittest discover -s tests -k test_proposal_can_be_accepted
 ```
 
-### Test with a real session
+### Test with your own transcripts
 
-The fake transcripts can't reveal a change in either client's format. This optional test does a dry run on one of your own sessions.
-It changes nothing and doesn't print the conversation, but this project has to be a Git repository:
-
-```bash
-AI_COMMIT_REAL_SESSION=<session id> python3 -m unittest discover -s tests -k RealSession
-AI_COMMIT_REAL_CODEX_SESSION=<thread id> python3 -m unittest discover -s tests -k RealSession
-```
-
-Use the Claude transcript filename without `.jsonl`, or the Codex thread ID (`session_meta.id`).
-The session must contain new conversation. These checks capture the output privately.
+The fake transcripts can't reveal a change in a client's format. For that, run `check_formats.py`, see [When a format changes](#when-a-format-changes).
 
 ### Not covered
 

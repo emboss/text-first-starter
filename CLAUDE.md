@@ -11,5 +11,5 @@
 - **`allowed-tools` in `SKILL.md`** has to match the command in its "Run the export" step, otherwise every run asks for permission. Change both together.
   VS Code reports the field as unsupported; ignore that.
 - **Check skill features** against the [skills documentation](https://code.claude.com/docs/en/skills), not from memory.
-- **To see the current transcript format**, look at the `.jsonl` file of your own session under `~/.claude/projects/`.
-  Print only field names and types, not the content.
+- **To see the current transcript format**, run `python3 .ai-commit/check_formats.py --client claude --sample user` (or another type).
+  Don't print transcripts themselves.

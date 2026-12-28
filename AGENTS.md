@@ -42,6 +42,7 @@ Read these first; they are not repeated here:
 | Secret patterns | `test_redaction.py`: one case that must be masked **and** similar ordinary code that must stay unchanged |
 | Prices | The provider's `as_of` in `.ai-commit/pricing.json`. Take prices from the linked page, never from memory. `test_cost.py` contains some of them |
 | Thresholds for human edits | The table in `doc/ai-log/README.md` |
+| An unknown entry type or changed field | Follow "When a format changes" in `README.md`. Never add a type to `IGNORED` without checking that it holds no conversation |
 | A new client | Follow "Adding a client" in `README.md` |
 
 ## Working here
@@ -50,3 +51,4 @@ Read these first; they are not repeated here:
 - Try the export with `--dry-run`. Without it, the script stages a log and replaces a prepared one that is not committed yet.
 - Don't edit the logs in `doc/ai-log/` (`[0-9]*.md`); they are records.
 - Real transcripts are private. Don't use them as test data or quote them in docs; build fake ones with `Session` in `tests/helpers.py`.
+  To see a format, use the masked output of `check_formats.py --sample TYPE`, never the transcript itself.

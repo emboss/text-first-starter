@@ -39,6 +39,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # importing the modules must not write into the repository
 
+import checks  # noqa: E402
 from clients import CLIENTS  # noqa: E402
 from transcript import TOKEN_FIELDS, answers_text, blocks, changed_lines, content_of, parse_ts, text_of  # noqa: E402
 
@@ -51,6 +52,7 @@ MAX_SUMMARY_CHARS = 90
 STATE_KEEP = 500  # how many exported end markers to remember
 MINOR_LINES, MINOR_SHARE = 20, 0.10  # up to the larger of the two counts as "minor"
 
+FORMAT_HINT = "If the client was updated, its transcript format may have changed: python3 .ai-commit/check_formats.py"
 SUBJECT_PLACEHOLDER = "<Subject: what changed and why. Replace this line.>"
 
 
@@ -140,21 +142,24 @@ def count_prompts(entries: list[dict]) -> int:
 
 # --------------------------------------------------------------------- slicing
 
-def select_slice(main: list[dict], exported: set[str], cutoff: datetime | None) -> list[dict]:
-    """Entries that no committed log contains, starting at something the user
-    typed, without the turns that invoked this skill. The cutoff only applies
-    to sessions without an exported marker."""
+def first_new(main: list[dict], exported: set[str], cutoff: datetime | None) -> int:
+    """Index of the first entry that no committed log contains. The cutoff
+    only applies to sessions without an exported marker."""
     start = next((i + 1 for i in range(len(main) - 1, -1, -1) if main[i]["uuid"] in exported), None)
     if start is None:
         start = 0
         while cutoff and start < len(main) and (parse_ts(main[start].get("timestamp")) or cutoff) <= cutoff:
             start += 1
-    while start < len(main) and not starts_turn(main[start]):
-        start += 1
+    return start
 
+
+def select_slice(new: list[dict]) -> list[dict]:
+    """The conversation, starting at something the user typed, without the
+    turns that invoked this skill."""
+    start = next((i for i, e in enumerate(new) if starts_turn(e)), len(new))
     out: list[dict] = []
     skipping = False
-    for e in main[start:]:
+    for e in new[start:]:
         if starts_turn(e):
             skipping = e.get("skill", False)
         if not skipping:
@@ -187,19 +192,31 @@ def collect_sessions(client: str, root: Path, session_id: str, state: dict, igno
             if required and current == sid:
                 sys.exit("error: current session is in ignore-sessions.txt")
             continue
+        own: list[str] = []  # only reported if the session matters for this log
         try:
-            entries = module.read(paths[sid], paths, notes)
-        except (OSError, ValueError, TypeError, KeyError) as err:
+            entries = module.read(paths[sid], paths, own)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
             if required and sid == current:
-                sys.exit(f"error: unreadable current {module.NAME} transcript ({type(err).__name__})")
-            notes.append(f"Skipped an unreadable {module.NAME} transcript.")
+                sys.exit(f"error: unreadable current {module.NAME} transcript ({type(err).__name__})\n{FORMAT_HINT}")
+            notes.append(checks.FormatNote(f"Skipped an unreadable {module.NAME} transcript."))
             continue
         if required and sid == current and not any(starts_turn(e) for e in entries):
-            sys.exit(f"error: no readable user turns in the current {module.NAME} session")
+            sys.exit("\n".join([f"error: no readable user turns in the current {module.NAME} session",
+                                *checks.unknown_entries(module.NAME, entries), FORMAT_HINT]))
         main = [e for e in entries if e.get("uuid") and not e.get("isSidechain") and e["uuid"] not in seen]
-        piece = select_slice(main, exported, None if sid in progress.get("deferred", []) else cutoff)
+        first = first_new(main, exported, None if sid in progress.get("deferred", []) else cutoff)
+        piece = select_slice(main[first:])
+        # Unknown entries may lack what `main` requires, so look at everything from there on.
+        begin = next((i for i, e in enumerate(entries) if first < len(main) and e is main[first]), len(entries))
+        own += checks.unknown_entries(module.NAME, entries[begin:])
         if not has_user_input(piece):
+            if not first and not has_user_input(main):
+                notes += checks.no_prompts(module.NAME, main)
+            if required and sid == current:
+                notes += own
             continue
+        own += checks.implausible(module.NAME, piece, module.usage(piece))
+        notes += own
         seen.update(e["uuid"] for e in main)
         stamps = [t for t in (parse_ts(e.get("timestamp")) for e in piece) if t]
         if not stamps:
@@ -436,7 +453,7 @@ def render_conversation(entries: list[dict], client: str) -> tuple[str, Counter]
             decisions["tool_calls_rejected"] += 1
             out.append(f"### 🧑 User · {time} · rejected a tool call")
         if k != "assistant":
-            speaker = speaker if k in ("", "tool_result", "usage", "edit", "compact") else "user"
+            speaker = speaker if k in ("", "tool_result", "usage", "edit", "compact", "unknown") else "user"
             continue
         for b in blocks(content_of(e)):
             bt = b.get("type")
@@ -675,9 +692,12 @@ def main() -> None:
     deferred = [s["id"] for s in sessions if not s["current"]] if args.current_only else []
     sessions = [s for s in sessions if s["id"] not in deferred]
     notes = list(dict.fromkeys(notes))
+    suspicious = any(isinstance(note, checks.FormatNote) for note in notes)
     if not sessions:
         for note in notes:
             print("Note: " + note, file=sys.stderr)
+        if suspicious:
+            print(FORMAT_HINT, file=sys.stderr)
         print("Nothing to export: no new prompts since the last committed log.")
         return
     clients = sorted({s["client"] for s in sessions})
@@ -696,7 +716,8 @@ def main() -> None:
     dates = [pricing[CLIENTS[c].PROVIDER]["as_of"] for c in clients]
     pricing_date = ", ".join(dict.fromkeys(dates))
     total_cost = sum(cost.values())
-    incomplete = any("usage" in note.lower() or "token" in note.lower() for note in notes)
+    incomplete = any("usage" in note.lower() or "token" in note.lower() for note in notes
+                     if not note.startswith("Unknown "))  # those contain arbitrary names
     priced = any(m["model"] not in unpriced for m in usage.values()) or bool(total_cost)
     cost_text = f"${total_cost:.2f}" if priced else "unavailable"
     token_text = ("output {output}, input {input}, cache-write {cache_write}, cache-read {cache_read}".format(**tokens)
@@ -840,6 +861,8 @@ def main() -> None:
         print(f"  left for a later commit: {', '.join(deferred)}")
     for note in notes:
         print("  " + note)
+    if suspicious:
+        print("  " + FORMAT_HINT)
     print(f"  commit message: {'proposal' if proposal else 'placeholder'} + trailers")
     if git("config", "--get", "core.hooksPath", check=False).rstrip("/") == HOOKS_DIR:
         print("Commit with: git commit")

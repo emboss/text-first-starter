@@ -3,25 +3,38 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 
-def load_jsonl(path: Path) -> list[dict]:
-    entries = []
+def load_jsonl(path: Path, notes: list[str] | None = None) -> list[dict]:
+    entries, bad = [], 0
     with path.open(encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
                 e = json.loads(line)
             except json.JSONDecodeError:
-                continue  # blank, or a line still being written
+                bad += bool(line.strip()) and line.endswith("\n")  # otherwise it is still being written
+                continue
             if isinstance(e, dict):
                 entries.append(e)
+    if bad and notes is not None:
+        notes.append("Skipped malformed transcript lines.")
     return entries
 
 
+def type_name(*parts) -> str:
+    """A name from a transcript that is safe to publish. Anything that doesn't look like one becomes "?"."""
+    return "/".join(p if isinstance(p, str) and re.fullmatch(r"[\w.:-]{1,60}", p) else "?" for p in parts)
+
+
+def message_of(e: dict) -> dict:
+    return e["message"] if isinstance(e.get("message"), dict) else {}
+
+
 def content_of(e: dict):
-    return (e.get("message") or {}).get("content")
+    return message_of(e).get("content")
 
 
 def blocks(content) -> list[dict]:

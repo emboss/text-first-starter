@@ -234,35 +234,5 @@ class CodexExportTest(ConversationTests, RedactionInLogTests, SessionsTests, Rer
     client = "codex"
 
 
-class RealSessionTest(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("AI_COMMIT_REAL_SESSION"), "no Claude session selected")
-    def test_real_claude_session(self):
-        self.check_session("claude", os.environ["AI_COMMIT_REAL_SESSION"], "Claude")
-
-    @unittest.skipUnless(os.environ.get("AI_COMMIT_REAL_CODEX_SESSION"), "no Codex session selected")
-    def test_real_codex_session(self):
-        self.check_session("codex", os.environ["AI_COMMIT_REAL_CODEX_SESSION"], "Codex")
-
-    def check_session(self, client, session, name):
-        r = subprocess.run([sys.executable, "-B", str(PROJECT / EXPORT), "--current-only", "--dry-run",
-                            "--client", client, "--session", session], cwd=PROJECT, capture_output=True)
-        self.assertEqual(r.returncode, 0, "private dry run failed")
-        log = r.stdout.decode("utf-8")
-        header = log.partition("\n## Conversation\n")[0]
-        # Plain checks with short messages: a failure must not print your conversation.
-        for what, ok in {
-            "model": re.search(r'^models: \["(?!unknown)', header, re.M),
-            "effort": re.search(r'^effort: "(?!unknown)', header, re.M),
-            "prompts": re.search(r"^prompts: [1-9]", header, re.M),
-            "output tokens": re.search(r"^  output: [1-9]", header, re.M),
-            "a user entry": "\n### 🧑 User" in log,
-            "an assistant entry": f"\n### 🤖 {name}" in log,
-            "no control characters": not re.search(r"[\x00-\x08\x0b-\x1f\x7f]", log),
-            "no home directory": not re.search(re.escape(str(Path.home())) + r"(?![\w.-])", log),
-        }.items():
-            with self.subTest(what):
-                self.assertTrue(ok, f"not as expected: {what}")
-
-
 if __name__ == "__main__":
     unittest.main()

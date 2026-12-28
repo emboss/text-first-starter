@@ -8,10 +8,71 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from transcript import answers_text, parse_ts
+from transcript import answers_text, parse_ts, type_name
 
 NAME, ASSISTANT, PROVIDER = "Codex", "Codex", "openai"
 VERSION_FIELD = "codex_version"
+
+
+# What rollouts consist of, see "When a format changes" in README.md. "item/" stands for completed items.
+USED = frozenset((
+    "session_meta", "turn_context", "token_usage_record", "compacted",
+    *("event_msg/" + t for t in ("user_message", "agent_message", "token_count", "patch_apply_end", "turn_aborted",
+                                 "context_compacted", "task_started", "turn_started")),
+    *("response_item/" + t for t in ("message", "function_call", "function_call_output", "custom_tool_call",
+                                     "custom_tool_call_output", "local_shell_call", "web_search_call")),
+    *("item/" + t for t in ("UserMessage", "AgentMessage", "FunctionCallOutput", "FileChange", "CommandExecution",
+                            "McpToolCall", "DynamicToolCall", "WebSearch", "CollabAgentToolCall", "Plan",
+                            "ContextCompaction"))))
+IGNORED = frozenset((
+    "world_state", "retained_context", "security_risk_score", "dynamic_tools_updated", "inter_agent_communication",
+    "inter_agent_communication_metadata", "event_msg/task_complete", "event_msg/turn_complete",
+    "event_msg/thread_settings_applied", "event_msg/HookPrompt", "item/HookPrompt",
+    "response_item/additional_tools", "response_item/configuration_update",
+    # Private reasoning
+    "event_msg/agent_reasoning", "event_msg/reasoning", "item/Reasoning", "response_item/reasoning",
+    # Effects of tool calls and exec scripts, which are in the log themselves
+    "event_msg/web_search_end", "item/Extension:web.search", "item/Extension:clock.sleep", "item/ImageView"))
+PARTS = {"text", "input_text", "output_text", "image", "input_image", "local_image", "localimage"}
+ROLES = {"user", "assistant", "developer", "system"}
+ABORTED = {"interrupted", "user_interrupt", "replaced", "review_ended"}
+# Objects whose fields check_formats.py compares as well
+INSIDE = {"payload", "payload.item", "payload.usage", "payload.info", "payload.info.total_token_usage",
+          "payload.info.last_token_usage"}
+
+
+def record_type(r):
+    record, p = r.get("type"), obj(r.get("payload"))
+    if record == "event_msg" and p.get("type") == "item_completed":
+        item = obj(p.get("item"))
+        name = item.get("type")
+        return type_name("item", f"{name}:{item.get('kind')}" if name == "Extension" else name)
+    return type_name(record, p.get("type")) if record in ("event_msg", "response_item") else type_name(record)
+
+
+def record_version(r):
+    return string(obj(r.get("payload")).get("cli_version")) if r.get("type") == "session_meta" else ""
+
+
+def unknown(r):
+    """Names of everything in this record that the reader has no rule for."""
+    name = record_type(r)
+    if name not in USED:
+        return [] if name in IGNORED else [name]
+    p = obj(r["payload"].get("item")) if name.startswith("item/") else r["payload"]
+    if name == "response_item/message" and p.get("role") not in ROLES:
+        return [f"{name}.role/{type_name(p.get('role'))}"]
+    if p.get("role") in ("developer", "system"):
+        return []
+    found = [f"{name}.{field}" for field in ("audio", "local_audio") if p.get(field)]
+    if name == "event_msg/turn_aborted" and p.get("reason") not in ABORTED:
+        found.append(f"{name}.reason/{type_name(p.get('reason'))}")
+    for field in ("content", "output"):
+        for part in p[field] if isinstance(p.get(field), list) else []:
+            kind = obj(part).get("type")
+            if string(kind).lower() not in PARTS:
+                found.append(f"{name}.{field}/{type_name(kind)}")
+    return found
 
 
 def obj(value):
@@ -31,11 +92,19 @@ def header(path):
     return {}
 
 
+def rollouts():
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    return sorted(home.rglob("rollout-*.jsonl*"))
+
+
+def transcripts():
+    return [path for path in rollouts() if path.suffix == ".jsonl"]
+
+
 def discover(root: Path, session: str, notes: list[str]):
     """Read only headers outside this repository. Never promote a child to a user session."""
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
     threads, children = {}, defaultdict(list)
-    for path in sorted(home.rglob("rollout-*.jsonl*")):
+    for path in rollouts():
         if path.name.endswith(".jsonl.zst"):
             notes.append("Compressed Codex rollouts were not scanned.")
             continue
@@ -386,6 +455,9 @@ def read(path: Path, paths: dict, notes: list[str]):
                 entry["message"] = {"content": content}
             entries.append(entry)
 
+        names = unknown(r)
+        if names:  # without a uuid, so that it can't mark the end of an export
+            entries.append(dict(base, kind="unknown", type="user", unknown=names))
         if i in counts:
             emit("usage", usage=counts[i], response_id=string(p.get("response_id")),
                  model=string(p.get("model")) or model)
@@ -397,10 +469,6 @@ def read(path: Path, paths: dict, notes: list[str]):
             emit("compact")
             continue
         if record not in ("response_item", "event_msg", "item"):
-            if record not in ("session_meta", "token_usage_record", "world_state", "retained_context",
-                              "security_risk_score", "dynamic_tools_updated", "inter_agent_communication",
-                              "inter_agent_communication_metadata"):
-                notes.append("Unsupported Codex records were omitted.")
             continue
 
         role = ""
@@ -464,7 +532,10 @@ def read(path: Path, paths: dict, notes: list[str]):
             if name == "request_user_input_async":
                 for q in map(obj, inp.get("questions") or []):
                     asked[string(q.get("title"))] = q.get("options") or [], in_skill
-            emit("assistant", [tool(call_id, name, inp)])
+            block = tool(call_id, name, inp)
+            if t in ("local_shell_call", "web_search_call"):
+                block["no_result"] = True  # none is recorded for these
+            emit("assistant", [block])
             if name == "apply_patch" and call_id not in patch_ids and call_id not in failed:
                 patch = string(inp.get("input", inp.get("patch")))
                 touched = PATCH_FILE.findall(patch)
@@ -508,10 +579,6 @@ def read(path: Path, paths: dict, notes: list[str]):
             emit("assistant", message_blocks(p.get("text")))
         elif t == "turn_aborted" and p.get("reason") in ("interrupted", "user_interrupt"):
             emit("interrupt")
-        elif t not in ("reasoning", "Reasoning", "agent_reasoning", "token_count", "task_started", "task_complete",
-                       "turn_started", "turn_complete", "context_compacted", "ContextCompaction", "HookPrompt",
-                       "turn_aborted", "agent_message", "thread_settings_applied"):
-            notes.append("Unsupported Codex events were omitted.")
     return entries
 
 
@@ -614,8 +681,6 @@ def edit_tracker(entries, root):
 
 def subagents(s, children, ignored, notes):
     """Include child usage and edits only, scoped to the exported parent turns."""
-    if not usage(s["piece"]):
-        notes.append("Codex usage unavailable for one or more sessions.")
     found, visited = [], {s["id"]}
     queue = list(children[s["id"]])
     # Ordinals are local to a rollout. Compare only legacy copies of the same record.

@@ -95,7 +95,8 @@ It matches duplicate records within a turn so repeating the same exchange later 
 user-facing events, raw user messages from other turns need a recorded response to distinguish them from injected context.
 It omits injected instructions, private reasoning and compaction summaries. Images are represented by placeholders.
 Some clients shorten tool results before saving them or omit decisions. Unsupported events, malformed records
-and unavailable measurements are reported in notes. Only explicitly recorded decisions are classified.
+and unavailable measurements are reported in notes. Entry types the exporter doesn't know are listed there by name,
+as are conversations that don't add up, e.g. replies without tokens. Both can mean that a client changed its format. Only explicitly recorded decisions are classified.
 Answers to questions Codex asked while it kept working count as answers, not as prompts.
 
 "Prompts" counts what the user wrote to the assistant. Commands such as `/model`, shell commands (`!`) and interruptions appear in the log but are not counted.

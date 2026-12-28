@@ -3,6 +3,12 @@
   NAME, ASSISTANT       "Claude Code" (the program) and "Claude" (who speaks in the log)
   PROVIDER              key in pricing.json
   VERSION_FIELD         front matter field for the client version; also identifies the client's logs
+  USED, IGNORED         the record types the reader handles, and those it skips on purpose
+  INSIDE                nested objects whose fields matter, for check_formats.py
+
+  transcripts()                             -> every local transcript, for check_formats.py
+  record_type(record), record_version(record) -> names from an unprocessed record; the version may be ""
+  unknown(record)                           -> names of everything in it that the reader has no rule for
 
   discover(root, session, notes)            -> ({session id: path}, {parent id: [child path]})
       Sessions started in this repository, plus `session` wherever it was started.
@@ -17,7 +23,8 @@
 An entry has a uuid, a timestamp, a type ("user" or "assistant"), message.content in blocks, and optionally
 effort, model and version. Its kind is one of: prompt, command, shell, output (of those two), answer,
 interrupt, declined, compact, tool_result, assistant, usage, edit, or "" for anything else.
-`skill` marks turns that run this skill. Entries hold complete content: nothing may be cut off
+`skill` marks turns that run this skill, `synthetic` replies that did not come from the model, and `unknown`
+lists the names from unknown(). Never skip something unknown without listing it there. Entries hold complete content: nothing may be cut off
 before Cleaner.entry() has masked the secrets. Whatever a reader leaves out goes into `notes`.
 
 A new client needs a module here, an entry in CLIENTS and in pricing.json, and its own skill file.
