@@ -1,7 +1,7 @@
 # Documentation
 
 This folder holds what people and AI both need to know: how to work on the code, and the discussions, designs and plans that led to it.
-Everything is plain Markdown.
+Everything is plain Markdown, except for material collected in `doc/research/`.
 
 ## What goes where
 
@@ -10,10 +10,15 @@ Everything is plain Markdown.
 | `README.md` | People, when they discover the project | What it is, who it is for, how to try it. Screenshots, license, contact |
 | `AGENTS.md` | AI agents, automatically with every task | Only what agents need: permissions, checks before finishing, generated code, commands that hang, knowledge newer than their training. And pointers to `doc/` |
 | `doc/` | Both, when a task needs it | Everything else: setup, commands, architecture, conventions, contracts, decisions, plans |
+| `doc/research/` | People. AI only if you add a file to the context | Links, PDFs, images, inspiration, loose thoughts. Not binding |
+| `doc/ai-log/`, if you use `ai-commit` | People. AI only if you add a file to the context | The AI conversations behind the commits. Records, not binding |
 
 **Not sure? Ask whether a new colleague would need it too.** If so, it belongs in `doc/`.
 
 **Write everything down once.** The two entry points link to `doc/` instead of repeating it. Two copies soon contradict each other.
+
+**Keep `doc/` binding.** Agents rely on what it says, so material and ideas nobody has decided on belong in `doc/research/`.
+`AGENTS.md` tells agents to ignore that folder and `doc/ai-log/`. Don't link to files in them from other documents, because agents follow links.
 
 ## Pointers: say when to read a document
 

@@ -15,6 +15,7 @@ Asking for it in your own words works as well. In a large project, start with on
 ## What happens
 
 1. The AI reads the existing documentation, the code and, where something is surprising, the Git history.
+   It skips `doc/research/` and `doc/ai-log/`, unless you name a file there.
 2. It asks you what the code can't answer: why something is there, which of two conventions is right, what must not be changed.
 3. It proposes files: what everyone needs goes to `doc/`, and a short `AGENTS.md` tells agents when to read it. Nothing is written before you approve.
 4. It writes the files. What nobody could answer is listed there under "Open questions".

@@ -73,6 +73,9 @@ For `ai-commit`:
 
 - Run the whole test suite after every change. For a bug fix, first write a test that fails without the fix.
 - Try the export with `--dry-run`. Without it, the script stages a log and replaces a prepared one that is not committed yet.
+- Ignore the files in `doc/research/` (collected material) and `doc/ai-log/` (past AI conversations), except each folder's `README.md`:
+  don't read, search or cite them unless the user adds a specific file to the context or names it.
+  Even then they are not binding and may be outdated or wrong. The other documents take precedence.
 - Don't edit the logs in `doc/ai-log/` (`[0-9]*.md`); they are records.
 - Real transcripts are private. Don't use them as test data or quote them in docs; build fake ones with the session classes in `tests/skills/ai-commit/helpers.py`.
   To see a format, use the masked output of `check_formats.py --sample TYPE`, never the transcript itself.

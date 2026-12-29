@@ -72,13 +72,30 @@ class TemplateTest(unittest.TestCase):
         self.assertNotRegex(read(PROJECT / "copier.yml"), r"(?m)^_(tasks|migrations|jinja_extensions)\b")
 
     def test_nothing_specific_to_this_repository(self):
-        """Logs and skill documentation stay here."""
-        self.assertEqual([p.name for p in (TEMPLATE / "doc").iterdir() if p.name not in ("README.md", "development.md", "ai-log")], [])
-        self.assertEqual([p.name for p in (TEMPLATE / "doc/ai-log").iterdir()], ["README.md"])
+        """Logs, research and skill documentation stay here."""
+        self.assertEqual([p.name for p in (TEMPLATE / "doc").iterdir() if p.name not in ("README.md", "development.md", "ai-log", "research")], [])
+        for folder in ("ai-log", "research"):
+            self.assertEqual([p.name for p in (TEMPLATE / "doc" / folder).iterdir()], ["README.md"])
 
     def test_hooks_are_executable(self):
         for hook in (TEMPLATE / ".githooks").iterdir():
             self.assertTrue(os.access(hook, os.X_OK), hook.name)
+
+
+class IgnoredFoldersTest(unittest.TestCase):
+    """Agents ignore collected material and past conversations unless the user adds a file to the context."""
+
+    def test_rule_and_skills_name_both_folders(self):
+        skills = TEMPLATE / ".agents/skills"
+        for page in (TEMPLATE / "AGENTS.md", PROJECT / "AGENTS.md", TEMPLATE / "doc/README.md",
+                     skills / "doc-gardening/SKILL.md", skills / "document-codebase/SKILL.md"):
+            for folder in ("doc/research/", "doc/ai-log/"):
+                with self.subTest(page=str(page.relative_to(PROJECT)), folder=folder):
+                    self.assertIn(f"`{folder}`", read(page))
+
+    def test_this_repository_uses_the_same_readme(self):
+        for folder in ("ai-log", "research"):
+            self.assertEqual(os.readlink(PROJECT / f"doc/{folder}/README.md"), f"../../template/doc/{folder}/README.md")
 
 
 class RepositoryTest(unittest.TestCase):
@@ -92,6 +109,8 @@ class RepositoryTest(unittest.TestCase):
     def test_relative_links_in_the_documentation(self):
         for page in files(PROJECT):
             if page.suffix != ".md" or page.is_symlink() or re.match(r"\d", page.name):
+                continue
+            if PROJECT / "doc/research" in page.parents:  # collected material, may contain anything
                 continue
             text = re.sub(r"```.*?```", "", read(page), flags=re.S)
             for target in re.findall(r"\]\((?!https?:|mailto:)([^)\s]+)\)", text):

@@ -11,7 +11,10 @@ Outdated documentation is worse than none: people doubt it, but AI takes it as t
 
 If the user named files or a topic, check those. Otherwise check `AGENTS.md`, `CLAUDE.md`, `README.md` and everything in `doc/`.
 
-**Leave `doc/ai-log/` alone.** These logs are records of past conversations, not documentation. Don't read them for this task either.
+**Leave `doc/ai-log/` and `doc/research/` alone.** The logs are records of past conversations, and research is collected material that doesn't have to be correct.
+Neither is documentation. Don't read them for this task, and don't use them as evidence, unless the user names a specific file.
+Only the `README.md` in each folder is documentation.
+If another document or `AGENTS.md` links to a file in them, list that as a finding: agents follow links and take the content as binding.
 
 ## 2. Compare
 

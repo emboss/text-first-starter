@@ -22,6 +22,9 @@ Add your own pointers. Say when to read a document, and what it decides:
 ## Rules
 
 - When you change behavior, update the documents that describe it in the same change.
+- Ignore the files in `doc/research/` (collected material) and `doc/ai-log/` (past AI conversations), except each folder's `README.md`:
+  don't read, search or cite them unless the user adds a specific file to the context or names it.
+  Even then they are not binding and may be outdated or wrong. The other documents take precedence.
 
 <!--
 Rules only an agent needs, for example:

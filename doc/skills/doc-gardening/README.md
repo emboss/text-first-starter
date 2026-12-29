@@ -19,7 +19,8 @@ Asking for it in your own words works as well. A good time is after finishing a 
 3. You decide, e.g. "1 to 4 and 6". Only these are changed.
 
 If the documentation and the code disagree, either of them can be wrong. The skill asks you instead of simply adjusting the text.
-It doesn't change code, doesn't commit, and leaves the logs of [`ai-commit`](../ai-commit/README.md) in `doc/ai-log/` alone.
+It doesn't change code, doesn't commit, and leaves the logs of [`ai-commit`](../ai-commit/README.md) in `doc/ai-log/`
+and the material in `doc/research/` alone. It only reports links to them from other documents, because agents would follow these.
 
 ## Files
 

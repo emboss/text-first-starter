@@ -22,6 +22,7 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 | [`AGENTS.md`](template/AGENTS.md) | The entry point for AI agents: a few rules, and when to read which document |
 | [`doc/development.md`](template/doc/development.md) | What both need: setup, commands, architecture, conventions |
 | [`doc/README.md`](template/doc/README.md) | What goes where, and what to keep from each phase |
+| [`doc/research/`](template/doc/research/README.md) | Links, PDFs, inspiration and loose thoughts. Not binding, and ignored by agents unless you add a file to the context |
 | `.agents/skills/` | The skills |
 | `.claude/skills/` | Links to them, because Claude Code looks for skills there |
 
@@ -68,12 +69,14 @@ uvx copier copy gh:emboss/text-first-starter .
 
 Without Copier, use the commands above with `cp -RPn`, which doesn't overwrite existing files.
 
-Your own `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
+Your own `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `doc/research/README.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
 Some things you have to combine yourself:
 
 - **`CONTRIBUTING.md` or a `docs/` folder:** if yours already covers setup and conventions, delete `doc/development.md`
   and change the links in `README.md` and `AGENTS.md`.
 - **`CLAUDE.md`:** if you have one, add the line `@AGENTS.md` to it. Otherwise Claude Code reads only `CLAUDE.md`.
+- **`AGENTS.md`:** if you already had one, copy the rule about `doc/research/` and `doc/ai-log/` from [the template](template/AGENTS.md).
+  Without it, agents may take collected material and old conversations for documentation.
 - **`.claude/skills` as a link to `.agents/skills`**, as in the demo: answer no when Copier asks about links for Claude Code.
   If you copy by hand, `cp` reports an error for this folder, which you can ignore. The skills are found through your link.
 - **Git hooks and `.gitattributes`:** needed by `ai-commit`, see [its installation](doc/skills/ai-commit/README.md#installation).
@@ -94,7 +97,7 @@ so this is also how you add a new skill or remove one.
 
 | Files | What an update does |
 |---|---|
-| `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `.gitattributes` | Nothing. They are yours |
+| `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `doc/research/`, `.gitattributes` | Nothing. They are yours |
 | Skills, `.ai-commit/`, `.githooks/`, `doc/ai-log/README.md` | Applies the changes and keeps your own. Conflicts are marked in the file as in a Git merge |
 
 Review the result with `git diff` and commit it.
@@ -128,7 +131,7 @@ On Windows, Git creates links only if `core.symlinks` is enabled. Otherwise, cop
 | Path | Content |
 |---|---|
 | `template/` | Everything a project receives. Edit the files here |
-| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/`, `doc/ai-log/README.md` | Links into `template/`, because this repo uses its own skills |
+| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/`, `doc/ai-log/README.md`, `doc/research/README.md` | Links into `template/`, because this repo uses its own skills |
 | `copier.yml` | Copier's questions, and which files belong to the project |
 | `doc/skills/<skill>/README.md` | Documentation of each skill |
 | `tests/` | Tests of the starter itself. Those of a skill are in `tests/skills/<skill>/` |

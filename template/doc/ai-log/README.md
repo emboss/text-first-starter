@@ -3,6 +3,10 @@
 Commits made with AI assistance come with the conversation that led to them.
 The transcripts live here, one file per commit. The commit message points to its file with an `AI-Transcript:` trailer.
 
+The logs are records for people, not documentation. They contain ideas that were dropped and statements that are no longer true.
+AI agents should ignore them unless you add a specific log to the context, and even then it isn't binding.
+This needs a rule in `AGENTS.md`. The one from [text-first-starter](https://github.com/emboss/text-first-starter/blob/main/template/AGENTS.md) covers it.
+
 ## Workflow
 
 1. Work with Claude Code, local Codex, or both.

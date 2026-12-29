@@ -11,7 +11,7 @@ _preserve_symlinks: true
 starter_files:
   type: bool
   default: true
-  help: Add starter files (AGENTS.md, README.md, doc/README.md, doc/development.md)? Files you already have are kept.
+  help: Add starter files (AGENTS.md, README.md, doc/README.md, doc/development.md, doc/research/README.md)? Files you already have are kept.
 
 skills:
   type: str
@@ -37,6 +37,7 @@ _skip_if_exists:
   - /README.md
   - /doc/README.md
   - /doc/development.md
+  - /doc/research/README.md
   - /.gitattributes
 
 _exclude:
@@ -49,6 +50,7 @@ _exclude:
   - "{% if _copier_operation == 'update' or not starter_files %}/README.md{% endif %}"
   - "{% if _copier_operation == 'update' or not starter_files %}/doc/README.md{% endif %}"
   - "{% if _copier_operation == 'update' or not starter_files %}/doc/development.md{% endif %}"
+  - "{% if _copier_operation == 'update' or not starter_files %}/doc/research{% endif %}"
   - "{% if _copier_operation == 'update' or 'ai-commit' not in skills %}/.gitattributes{% endif %}"
   - "{% if not claude_links %}/.claude/skills{% endif %}"
   # Skills that were not selected, with everything they need.
@@ -71,6 +73,10 @@ _message_after_copy: |
   - Fill in README.md, AGENTS.md and doc/development.md. doc/README.md explains what goes where. Starter files you already had were not changed.
   {%- endif %}
   - If you have a CLAUDE.md, add the line "@AGENTS.md" to it. Otherwise Claude Code doesn't read AGENTS.md.
+  {%- if starter_files or 'ai-commit' in skills %}
+  - If you already had an AGENTS.md, add the rule that agents ignore doc/research/ and doc/ai-log/. Copy it from
+    https://github.com/emboss/text-first-starter/blob/main/template/AGENTS.md
+  {%- endif %}
   {%- if 'ai-commit' in skills %}
   - Activate the Git hooks of ai-commit, once per clone (in a new project after "git init"):
         git config core.hooksPath .githooks
