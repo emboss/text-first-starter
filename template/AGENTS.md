@@ -10,8 +10,8 @@ Delete the comments when you are done.
 
 ## Read when needed
 
-- Before your first change to the code: [doc/development.md](doc/development.md)
-- Before you add or restructure documentation: [doc/README.md](doc/README.md)
+- Before your first change to the code: [doc/README.md](doc/README.md)
+- Before you add or restructure documentation: [doc/writing-docs.md](doc/writing-docs.md)
 
 <!--
 Add your own pointers. Say when to read a document, and what it decides:

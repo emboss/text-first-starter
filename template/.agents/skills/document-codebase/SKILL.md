@@ -42,7 +42,7 @@ If the user doesn't know, that is a useful answer: record it as an open question
 
 Before writing anything, list each file, whether it is new or extended, and what it will contain. Then wait for approval.
 
-- **`doc/`**: what people and AI both need. Start with `development.md`: setup, commands, architecture, conventions, testing.
+- **`doc/`**: what people and AI both need. Start with `doc/README.md`: setup, commands, architecture, conventions, testing, and a list of the other documents.
   Add further files only where they help with real work, e.g. the API or the data model, with Mermaid diagrams.
   If the project already has a place for this, such as `docs/` or `CONTRIBUTING.md`, use that instead.
 - **`AGENTS.md`**: the entry point for AI agents, loaded with every task, so keep it short. It contains only:
@@ -52,7 +52,7 @@ Before writing anything, list each file, whether it is new or extended, and what
   - if `doc/research/`, `doc/plans/` or `doc/ai-log/` exists: the rule to ignore the files in it unless the user adds one to the context, and that they are not binding
 - **`README.md`**: the entry point for people. Propose changes only if it is missing something essential or repeats what is now in `doc/`.
 
-Write everything down once and link to it. If `doc/README.md` exists, follow it, and if files have comments to fill in, use them.
+Write everything down once and link to it. If `doc/writing-docs.md` exists, follow it, and if files have comments to fill in, use them.
 Extend existing files instead of replacing them, and keep what people wrote. Don't describe what is obvious from the code.
 
 If there is a `CLAUDE.md`, Claude Code doesn't read `AGENTS.md` by itself. Propose to add the line `@AGENTS.md` to it, and to move what isn't specific to Claude Code to `AGENTS.md` or `doc/`.

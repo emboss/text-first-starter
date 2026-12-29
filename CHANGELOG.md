@@ -6,7 +6,7 @@ Copier updates projects to the latest version listed here. Steps you have to do 
 
 First version as `text-first-starter`. Before, this repo contained only the skill `ai-commit`.
 
-- Starter files: `README.md` for people, `AGENTS.md` for AI agents, `doc/development.md` for both, and `doc/README.md`, which explains what goes where
+- Starter files: `README.md` for people, `AGENTS.md` for AI agents, `doc/README.md` for both, and `doc/writing-docs.md`, which explains what goes where
 - `doc/research/`: a place for links, PDFs, inspiration and loose thoughts that are not binding. A rule in `AGENTS.md` tells agents to ignore it,
   and the logs in `doc/ai-log/`, unless you add a file to the context. `document-codebase` and `doc-gardening` skip both folders
 - `doc/plans/`: a place for approved plans. A rule in `AGENTS.md` tells agents to save each plan there before they start with the implementation,

@@ -74,7 +74,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_nothing_specific_to_this_repository(self):
         """Logs, plans, research and skill documentation stay here."""
-        self.assertEqual({p.name for p in (TEMPLATE / "doc").iterdir()}, {"README.md", "development.md", *IGNORED_FOLDERS})
+        self.assertEqual({p.name for p in (TEMPLATE / "doc").iterdir()}, {"README.md", "writing-docs.md", *IGNORED_FOLDERS})
         for folder in IGNORED_FOLDERS:
             self.assertEqual([p.name for p in (TEMPLATE / "doc" / folder).iterdir()], ["README.md"])
 
@@ -88,7 +88,7 @@ class IgnoredFoldersTest(unittest.TestCase):
 
     def test_rule_and_skills_name_all_folders(self):
         skills = TEMPLATE / ".agents/skills"
-        for page in (TEMPLATE / "AGENTS.md", PROJECT / "AGENTS.md", TEMPLATE / "doc/README.md",
+        for page in (TEMPLATE / "AGENTS.md", PROJECT / "AGENTS.md", TEMPLATE / "doc/writing-docs.md",
                      skills / "doc-gardening/SKILL.md", skills / "document-codebase/SKILL.md"):
             for folder in IGNORED_FOLDERS:
                 with self.subTest(page=str(page.relative_to(PROJECT)), folder=folder):

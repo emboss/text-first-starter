@@ -20,8 +20,8 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 |---|---|
 | [`README.md`](template/README.md) | The entry point for people |
 | [`AGENTS.md`](template/AGENTS.md) | The entry point for AI agents: a few rules, and when to read which document |
-| [`doc/development.md`](template/doc/development.md) | What both need: setup, commands, architecture, conventions |
-| [`doc/README.md`](template/doc/README.md) | What goes where, and what to keep from each phase |
+| [`doc/README.md`](template/doc/README.md) | The entry point for both: setup, commands, architecture, conventions, and a list of the other documents |
+| [`doc/writing-docs.md`](template/doc/writing-docs.md) | What goes where, and what to keep from each phase |
 | [`doc/plans/`](template/doc/plans/README.md) | The plans you approved, e.g. in plan mode. A rule in `AGENTS.md` tells agents to save them before they start, and to ignore old ones |
 | [`doc/research/`](template/doc/research/README.md) | Links, PDFs, inspiration and loose thoughts. Not binding, and ignored by agents unless you add a file to the context |
 | `.agents/skills/` | The skills |
@@ -70,11 +70,13 @@ uvx copier@latest copy gh:emboss/text-first-starter .
 
 Without Copier, use the commands above with `cp -RPn`, which doesn't overwrite existing files.
 
-Your own `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `doc/plans/README.md`, `doc/research/README.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
+Your own `README.md`, `AGENTS.md`, `doc/README.md`, `doc/writing-docs.md`, `doc/plans/README.md`, `doc/research/README.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
 Some things you have to combine yourself:
 
-- **`CONTRIBUTING.md` or a `docs/` folder:** if yours already covers setup and conventions, delete `doc/development.md`
-  and change the links in `README.md` and `AGENTS.md`.
+- **`CONTRIBUTING.md` or a `docs/` folder:** if yours already covers setup and conventions, delete these sections from `doc/README.md`
+  and link to yours there.
+- **`doc/README.md`:** if you already had one, make sure that it says or links to how to set up and change the code, because `AGENTS.md` sends agents there.
+  [The template](template/doc/README.md) shows which sections are useful.
 - **`CLAUDE.md`:** if you have one, add the line `@AGENTS.md` to it. Otherwise Claude Code reads only `CLAUDE.md`.
 - **`AGENTS.md`:** if you already had one, copy two rules from [the template](template/AGENTS.md): save approved plans in `doc/plans/`,
   and ignore `doc/research/`, `doc/plans/` and `doc/ai-log/`. Without them, plans aren't saved, and agents may take collected material,
@@ -99,7 +101,7 @@ so this is also how you add a new skill or remove one.
 
 | Files | What an update does |
 |---|---|
-| `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `doc/plans/`, `doc/research/`, `.gitattributes` | Nothing. They are yours |
+| `README.md`, `AGENTS.md`, `doc/README.md`, `doc/writing-docs.md`, `doc/plans/`, `doc/research/`, `.gitattributes` | Nothing. They are yours |
 | Skills, `.ai-commit/`, `.githooks/`, `doc/ai-log/README.md` | Applies the changes and keeps your own. Conflicts are marked in the file as in a Git merge |
 
 Review the result with `git diff` and commit it.

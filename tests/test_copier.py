@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 TEMPLATE = PROJECT / "template"
-STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md", "doc/development.md", "doc/plans/README.md", "doc/research/README.md")
+STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md", "doc/writing-docs.md", "doc/plans/README.md", "doc/research/README.md")
 SKILL = ".agents/skills/ai-commit/SKILL.md"
 
 
