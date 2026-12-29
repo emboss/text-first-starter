@@ -6,7 +6,7 @@ Copier updates projects to the latest version listed here. Steps you have to do 
 
 First version as `text-first-starter`. Before, this repo contained only the skill `ai-commit`.
 
-- Starter files: `AGENTS.md`, `README.md` and `doc/README.md`
+- Starter files: `README.md` for people, `AGENTS.md` for AI agents, `doc/development.md` for both, and `doc/README.md`, which explains what goes where
 - Copier can create projects, add the files to existing ones and update them
 - `ai-commit`: one skill file for all clients instead of one each for Claude Code and Codex. In GitHub Copilot, it says that it isn't supported and stops
 - New skill `document-codebase`: writes `AGENTS.md` and documentation for existing code

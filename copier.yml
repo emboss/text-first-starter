@@ -2,7 +2,7 @@
 # Copier is optional: template/ contains plain files that can be copied by hand as well.
 # Don't add _tasks or _migrations. They would run code on the user's machine and require --trust.
 
-_min_copier_version: "9.11.2"
+_min_copier_version: "9.19.3"  # older versions leave the links of removed skills behind
 _subdirectory: template
 _preserve_symlinks: true
 
@@ -11,14 +11,14 @@ _preserve_symlinks: true
 starter_files:
   type: bool
   default: true
-  help: Add starter files (AGENTS.md, README.md, doc/README.md)? Files you already have are kept.
+  help: Add starter files (AGENTS.md, README.md, doc/README.md, doc/development.md)? Files you already have are kept.
 
 skills:
   type: str
   multiselect: true
   help: Which skills do you want?
   choices:
-    "ai-commit: document the AI conversation behind a commit (needs Python 3.9+)": ai-commit
+    "ai-commit: document the AI conversation behind a commit (needs Python)": ai-commit
     "document-codebase: write AGENTS.md and documentation for existing code": document-codebase
     "doc-gardening: find and fix outdated documentation": doc-gardening
   default: "[ai-commit, document-codebase, doc-gardening]"
@@ -36,6 +36,7 @@ _skip_if_exists:
   - /AGENTS.md
   - /README.md
   - /doc/README.md
+  - /doc/development.md
   - /.gitattributes
 
 _exclude:
@@ -47,6 +48,7 @@ _exclude:
   - "{% if _copier_operation == 'update' or not starter_files %}/AGENTS.md{% endif %}"
   - "{% if _copier_operation == 'update' or not starter_files %}/README.md{% endif %}"
   - "{% if _copier_operation == 'update' or not starter_files %}/doc/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' or not starter_files %}/doc/development.md{% endif %}"
   - "{% if _copier_operation == 'update' or 'ai-commit' not in skills %}/.gitattributes{% endif %}"
   - "{% if not claude_links %}/.claude/skills{% endif %}"
   # Skills that were not selected, with everything they need.
@@ -66,7 +68,7 @@ _message_after_copy: |
 
   Done. Next steps:
   {% if starter_files %}
-  - Fill in AGENTS.md. Starter files you already had were not changed.
+  - Fill in README.md, AGENTS.md and doc/development.md. doc/README.md explains what goes where. Starter files you already had were not changed.
   {%- endif %}
   - If you have a CLAUDE.md, add the line "@AGENTS.md" to it. Otherwise Claude Code doesn't read AGENTS.md.
   {%- if 'ai-commit' in skills %}
@@ -81,6 +83,5 @@ _message_after_copy: |
 _message_after_update: |
 
   Updated. Look for conflict markers, then review the changes with "git diff" and commit them.
-  If you removed a skill, delete its link in .claude/skills/ yourself. Copier leaves it behind.
   Changes that need your attention are listed in
   https://github.com/emboss/text-first-starter/blob/main/CHANGELOG.md

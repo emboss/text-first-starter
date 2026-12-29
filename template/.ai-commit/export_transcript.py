@@ -19,7 +19,7 @@ Local files, never committed:
 
 The clients (Claude Code, Codex) are described in clients/__init__.py.
 
-Only the Python standard library is used (Python 3.9+).
+Only the Python standard library is used.
 """
 
 from __future__ import annotations

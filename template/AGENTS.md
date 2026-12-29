@@ -1,31 +1,34 @@
 # AGENTS.md
 
 <!--
-The briefing you would give a new team member, read by people and AI alike.
-Replace the comments with your own rules and delete the sections you don't need. Start small.
-Write down what is always true. A workflow with several steps belongs in a skill in `.agents/skills/`.
+The entry point for AI agents. They load this file with every task, so keep it short.
+It holds only what agents need and people don't, plus pointers to the rest:
+- What both need, such as setup, commands and conventions, goes to `doc/`.
+- The introduction for people is `README.md`. Don't repeat it here.
+Delete the comments when you are done.
 -->
 
-## Project Context
+## Read when needed
 
-<!-- What is this project, who is it for, and what matters most, e.g. simplicity over features? -->
+- Before your first change to the code: [doc/development.md](doc/development.md)
+- Before you add or restructure documentation: [doc/README.md](doc/README.md)
 
-## Required Reading
+<!--
+Add your own pointers. Say when to read a document, and what it decides:
+- Before you add or change an endpoint: `doc/api-endpoints.md`. It is the contract, the code follows it.
+- When you touch the database schema: `doc/data-model.md`
+-->
 
-<!-- Documents to read before any non-trivial change, e.g. `doc/api-endpoints.md` for the API contract. -->
+## Rules
 
-## Tech Stack
+- When you change behavior, update the documents that describe it in the same change.
 
-<!-- Languages, frameworks and tools with their versions. Also what not to use. -->
-
-## Conventions
-
-<!-- Rules the code doesn't show by itself, e.g. "Do not add dependencies unless explicitly requested". -->
-
-## Testing
-
-<!-- The command that runs the tests, what has to be tested, and other checks such as linters. -->
-
-## Documentation
-
-- Keep `README.md` and `doc/` in sync with the code. `doc/README.md` explains what belongs there.
+<!--
+Rules only an agent needs, for example:
+- Permission: "Ask before database migrations and new dependencies. Never change `deploy/`."
+- Checks: "Run `make test-fast` while you work and `make check` before you say you are done."
+- Generated code: "Don't edit `src/gen/`. Change `schema/` and run `make gen`."
+- Commands that hang: "Run tests with `CI=1`, otherwise watch mode never exits."
+- Outdated knowledge: "We use version 4 of the framework. Read `doc/framework-4.md` before you write tests."
+- Marking its own work: "Name the model in the commit message."
+-->

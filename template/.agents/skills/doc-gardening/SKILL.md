@@ -47,7 +47,7 @@ If everything is up to date, say so and stop.
 - Change only the approved findings, and only the text they concern. Keep the style of the document.
 - Don't change code. If the code is wrong, say what would have to change and leave it to a separate task.
 - Don't invent reasons. If the why is missing, ask.
-- After deleting or renaming a file, update the links to it, including "Required Reading" in `AGENTS.md`.
+- After deleting or renaming a file, update the links to it, including the pointers in `AGENTS.md`.
 
 ## 5. Report
 

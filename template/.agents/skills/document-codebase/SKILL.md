@@ -41,14 +41,18 @@ If the user doesn't know, that is a useful answer: record it as an open question
 
 Before writing anything, list each file, whether it is new or extended, and what it will contain. Then wait for approval.
 
-- **`AGENTS.md`**: what is always true. Purpose, tech stack, commands, conventions, what not to do, and "Required Reading" with links to the files below.
-  Keep it short, because it is read with every task. If it has sections with comments to fill in, use them.
-- **A few files in `doc/`**, only where they help with real work, e.g. `architecture.md` with a Mermaid diagram, the API or the data model.
-  Follow `doc/README.md` and the existing structure if there is one.
+- **`doc/`**: what people and AI both need. Start with `development.md`: setup, commands, architecture, conventions, testing.
+  Add further files only where they help with real work, e.g. the API or the data model, with Mermaid diagrams.
+  If the project already has a place for this, such as `docs/` or `CONTRIBUTING.md`, use that instead.
+- **`AGENTS.md`**: the entry point for AI agents, loaded with every task, so keep it short. It contains only:
+  - rules people don't need, e.g. what requires permission, checks before finishing, generated code, commands that hang
+  - pointers that say when to read a document, e.g. "Before you add or change an endpoint: `doc/api-endpoints.md`"
+- **`README.md`**: the entry point for people. Propose changes only if it is missing something essential or repeats what is now in `doc/`.
 
+Write everything down once and link to it. If `doc/README.md` exists, follow it, and if files have comments to fill in, use them.
 Extend existing files instead of replacing them, and keep what people wrote. Don't describe what is obvious from the code.
 
-If there is a `CLAUDE.md`, Claude Code doesn't read `AGENTS.md` by itself. Propose to add the line `@AGENTS.md` to it, and to move rules that apply to every AI tool to `AGENTS.md`.
+If there is a `CLAUDE.md`, Claude Code doesn't read `AGENTS.md` by itself. Propose to add the line `@AGENTS.md` to it, and to move what isn't specific to Claude Code to `AGENTS.md` or `doc/`.
 
 ## 5. Write what was approved
 

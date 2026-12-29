@@ -73,7 +73,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_nothing_specific_to_this_repository(self):
         """Logs and skill documentation stay here."""
-        self.assertEqual([p.name for p in (TEMPLATE / "doc").iterdir() if p.name not in ("README.md", "ai-log")], [])
+        self.assertEqual([p.name for p in (TEMPLATE / "doc").iterdir() if p.name not in ("README.md", "development.md", "ai-log")], [])
         self.assertEqual([p.name for p in (TEMPLATE / "doc/ai-log").iterdir()], ["README.md"])
 
     def test_hooks_are_executable(self):

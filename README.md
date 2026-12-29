@@ -18,9 +18,10 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 
 | Files | Purpose |
 |---|---|
-| [`AGENTS.md`](template/AGENTS.md) | The briefing for people and AI, with sections to fill in |
-| [`README.md`](template/README.md) | A stub for your own |
-| [`doc/README.md`](template/doc/README.md) | What to keep from each phase |
+| [`README.md`](template/README.md) | The entry point for people |
+| [`AGENTS.md`](template/AGENTS.md) | The entry point for AI agents: a few rules, and when to read which document |
+| [`doc/development.md`](template/doc/development.md) | What both need: setup, commands, architecture, conventions |
+| [`doc/README.md`](template/doc/README.md) | What goes where, and what to keep from each phase |
 | `.agents/skills/` | The skills |
 | `.claude/skills/` | Links to them, because Claude Code looks for skills there |
 
@@ -30,7 +31,7 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 | [`document-codebase`](doc/skills/document-codebase/README.md) | Writes `AGENTS.md` and documentation for existing code, with your help | – |
 | [`doc-gardening`](doc/skills/doc-gardening/README.md) | Finds documentation that no longer matches the code, and fixes what you approve | – |
 
-You can take only the starter files, only the skills, or both.
+The three stubs contain comments that tell you what to fill in. You can take only the starter files, only the skills, or both.
 
 ## New project
 
@@ -43,6 +44,7 @@ git init
 ```
 
 Copier asks what you want, copies the files and prints what is left to do. It runs no code from this repo.
+It has to be version 9.19.3 or later. If yours is older, use `uvx copier@latest` instead of `uvx copier`.
 
 **Without Copier**, copy the folder [`template/`](template/):
 
@@ -53,7 +55,7 @@ cp -RP /tmp/text-first-starter/template/. my-project/
 rm my-project/*_copier_conf*          # only Copier needs this file
 ```
 
-Then fill in `AGENTS.md` and delete what you don't need. If you use `ai-commit`, [activate its hooks](doc/skills/ai-commit/README.md#installation).
+Then fill in the stubs and delete what you don't need. If you use `ai-commit`, [activate its hooks](doc/skills/ai-commit/README.md#installation).
 
 ## Existing project
 
@@ -66,9 +68,11 @@ uvx copier copy gh:emboss/text-first-starter .
 
 Without Copier, use the commands above with `cp -RPn`, which doesn't overwrite existing files.
 
-Your own `AGENTS.md`, `README.md`, `doc/README.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
+Your own `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
 Some things you have to combine yourself:
 
+- **`CONTRIBUTING.md` or a `docs/` folder:** if yours already covers setup and conventions, delete `doc/development.md`
+  and change the links in `README.md` and `AGENTS.md`.
 - **`CLAUDE.md`:** if you have one, add the line `@AGENTS.md` to it. Otherwise Claude Code reads only `CLAUDE.md`.
 - **`.claude/skills` as a link to `.agents/skills`**, as in the demo: answer no when Copier asks about links for Claude Code.
   If you copy by hand, `cp` reports an error for this folder, which you can ignore. The skills are found through your link.
@@ -86,11 +90,11 @@ uvx copier update
 ```
 
 This brings your project to the latest [release](CHANGELOG.md). Copier asks its questions again with your previous answers filled in,
-so this is also how you add a new skill or remove one. After removing one, delete its link in `.claude/skills/` yourself: Copier leaves it behind.
+so this is also how you add a new skill or remove one.
 
 | Files | What an update does |
 |---|---|
-| `AGENTS.md`, `README.md`, `doc/README.md`, `.gitattributes` | Nothing. They are yours |
+| `README.md`, `AGENTS.md`, `doc/README.md`, `doc/development.md`, `.gitattributes` | Nothing. They are yours |
 | Skills, `.ai-commit/`, `.githooks/`, `doc/ai-log/README.md` | Applies the changes and keeps your own. Conflicts are marked in the file as in a Git merge |
 
 Review the result with `git diff` and commit it.

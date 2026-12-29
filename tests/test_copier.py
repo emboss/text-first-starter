@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 TEMPLATE = PROJECT / "template"
-STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md")
+STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md", "doc/development.md")
 SKILL = ".agents/skills/ai-commit/SKILL.md"
 
 
@@ -160,13 +160,9 @@ class CopierTest(unittest.TestCase):
         self.assertEqual(self.read("AGENTS.md"), "Own rules\n")
 
     def test_update_removes_a_deselected_skill(self):
-        """Copier leaves links to folders behind. If this fails because they are gone, remove the hints
-        in README.md and copier.yml."""
         self.installed()
-        links = {f".claude/skills/{folder.name}" for folder in (TEMPLATE / ".agents/skills").iterdir()}
-        out = self.run_in(self.project, "copier", "update", "--defaults", "-d", "skills=[]")
-        self.assertEqual(set(self.content(self.project)), {*STARTER_FILES, ".copier-answers.yml", ".gitattributes", *links})
-        self.assertIn("delete its link in .claude/skills/", out)
+        self.run_in(self.project, "copier", "update", "--defaults", "-d", "skills=[]")
+        self.assertEqual(set(self.content(self.project)), {*STARTER_FILES, ".copier-answers.yml", ".gitattributes"})
 
     def test_update_keeps_own_changes_to_a_skill(self):
         self.installed()

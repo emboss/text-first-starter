@@ -1,9 +1,39 @@
 # Documentation
 
-This folder holds the text that leads to the code: discussions, designs and plans, as plain Markdown.
-It is documentation for people and context for AI at the same time.
+This folder holds what people and AI both need to know: how to work on the code, and the discussions, designs and plans that led to it.
+Everything is plain Markdown.
 
-A feature typically goes through six phases, and most of them leave something behind:
+## What goes where
+
+| File | Who reads it, and when | What belongs there |
+|---|---|---|
+| `README.md` | People, when they discover the project | What it is, who it is for, how to try it. Screenshots, license, contact |
+| `AGENTS.md` | AI agents, automatically with every task | Only what agents need: permissions, checks before finishing, generated code, commands that hang, knowledge newer than their training. And pointers to `doc/` |
+| `doc/` | Both, when a task needs it | Everything else: setup, commands, architecture, conventions, contracts, decisions, plans |
+
+**Not sure? Ask whether a new colleague would need it too.** If so, it belongs in `doc/`.
+
+**Write everything down once.** The two entry points link to `doc/` instead of repeating it. Two copies soon contradict each other.
+
+## Pointers: say when to read a document
+
+Agents don't open a document just because it exists, and reading all of them would waste context.
+So list the important ones in `AGENTS.md`, each with the moment it is needed:
+
+| | Pointer |
+|---|---|
+| Too vague | See `doc/` for details. |
+| No trigger | API: `doc/api-endpoints.md` |
+| Good | Before you add or change an endpoint: `doc/api-endpoints.md`. It is the contract, the code follows it. |
+
+- **Start with the situation:** "Before you …", "When you …", "If … fails".
+- **Say what the document decides** if it isn't obvious, e.g. that it takes precedence over the code.
+- **Choose a narrow trigger.** "Always read" is only for what really matters in every task.
+- **Not every document needs a pointer.** Old discussions and finished plans can do without.
+
+## What each phase leaves behind
+
+A feature typically goes through six phases, and most of them leave a document:
 
 | Phase | What to keep | Example |
 |---|---|---|
@@ -17,7 +47,6 @@ A feature typically goes through six phases, and most of them leave something be
 None of this is mandatory. Skip phases and files a task doesn't need, and name files as you like.
 
 - **Fix the plan, not only the code.** If the implementation has to deviate, update the document as well.
-- **List what everyone must read** under "Required Reading" in `AGENTS.md`.
 - **Delete what is no longer true.** AI takes outdated text at face value. Git keeps the history.
 
 The idea behind it: [Text-First: If It Can Be Text, It Should Be Text](https://martinbosslet.dev/en/blog/2026/text-first/)
