@@ -96,8 +96,9 @@ Updates are optional. If you used Copier and committed `.copier-answers.yml`, ru
 uvx copier@latest update
 ```
 
-This brings your project to the latest [release](CHANGELOG.md). Copier asks its questions again with your previous answers filled in,
-so this is also how you add a new skill or remove one.
+This brings your project to the latest tagged version. Read the [release notes](https://github.com/emboss/text-first-starter/releases)
+for each version since your last update. Follow the commit links for any steps you have to do yourself.
+Copier asks its questions again with your previous answers filled in, so this is also how you add a new skill or remove one.
 
 | Files | What an update does |
 |---|---|
@@ -150,7 +151,37 @@ The tests need Python 3.9+ and Git. Those that create and update projects are sk
 **To add a skill,** create it in `template/.agents/skills/`, link it in `template/.claude/skills/` and in both skill folders at the root,
 add it to `copier.yml`, document it in `doc/skills/<skill>/README.md` and list it above. `tests/test_layout.py` checks all of this.
 
-**To release,** update `CHANGELOG.md` and tag the commit, e.g. `v0.1.0`. Copier always uses the latest tag, so untagged changes don't reach anyone.
+### Commit messages
+
+Each commit subject becomes a line in the release notes. Write a short subject that makes sense on its own.
+Name the skill and say what changed, e.g. `Preserve unanswered Codex questions in ai-commit logs`.
+If users need to do something themselves, mention it in the subject and explain the steps in the commit body.
+
+### Releasing
+
+Choose a higher version in the form `vMAJOR.MINOR.PATCH`. In a full clone with tags, preview the notes with Bash and Git:
+
+```bash
+./scripts/release.sh v0.3.0 --dry-run
+```
+
+The preview works offline. It lists every non-merge commit since the highest stable version tag in the current history.
+Publishing fetches the tags again, so the notes can change if your local tags were out of date.
+
+To publish, install the [GitHub CLI](https://cli.github.com/) and sign in once with `gh auth login --web`.
+The script uses your saved login. If you already set `GH_TOKEN`, it takes precedence.
+Git uses your usual credentials to push the tag.
+
+Push `main` to `emboss/text-first-starter` on `origin` and wait for the **Tests** workflow to pass.
+From a clean working tree on `main`, run:
+
+```bash
+./scripts/release.sh v0.3.0
+```
+
+The script checks the remote commit and its test result, pushes an annotated tag and publishes the notes on GitHub.
+**Copier sees the tag as soon as it is pushed.** If the push or publication fails, fix the error and rerun the same command
+on the same commit. It reuses a matching tag, leaves drafts alone and prints the URL if the release is already published.
 
 ## License
 

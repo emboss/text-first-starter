@@ -21,6 +21,8 @@ For `ai-commit`:
 - **Keep starter files minimal.** What not everyone needs goes to "Where other things go" in the README, not into the template.
 - **Nothing specific to this repo in `template/`:** no links to files a project doesn't have, no roadmap, no logs.
 - **Say things once.** The README links to the documentation of the skills and doesn't repeat it.
+- **Commit subjects become release notes.** Describe the observable change in a short, self-contained subject.
+  Name the affected skill where useful. Mention any required manual action in the subject and explain the steps in the body.
 - **Tests of a skill** go to `tests/skills/<skill>/`, with relative imports (`from .helpers import …`), everything else directly to `tests/`.
   Each folder needs an `__init__.py`, otherwise its tests are skipped silently.
 - **Copier only sees commits and prefers the latest tag.** To try uncommitted changes, use the tests or a temporary copy.
@@ -59,7 +61,6 @@ For `ai-commit`:
 
 | Change | Also update |
 |---|---|
-| Any change to `template/` or `copier.yml` that projects notice | `CHANGELOG.md`, with the steps users have to do themselves |
 | A new skill | Follow "To add a skill" in `README.md` |
 | A new starter file | `_skip_if_exists` and `_exclude` in `copier.yml`, both tables in `README.md`, `test_copier.py` |
 | Files that belong to a skill | `_exclude` in `copier.yml`, the skill's README |

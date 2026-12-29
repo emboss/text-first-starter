@@ -143,7 +143,7 @@ class CopierTest(unittest.TestCase):
         self.release("v1.1.0")
         attributes, readme, research = self.read(".gitattributes"), self.read("README.md"), self.read("doc/research/README.md")
         plans = self.read("doc/plans/README.md")
-        self.assertIn("CHANGELOG.md", self.update())
+        self.assertIn("https://github.com/emboss/text-first-starter/releases", self.update().splitlines())
         for name in (SKILL, ".ai-commit/pricing.json"):
             self.assertEqual(self.read(name), "New upstream version\n", name)
         self.assertEqual(self.read(".ai-commit/new.py"), "New file\n")

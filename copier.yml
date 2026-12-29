@@ -93,5 +93,6 @@ _message_after_copy: |
 _message_after_update: |
 
   Updated. Look for conflict markers, then review the changes with "git diff" and commit them.
-  Changes that need your attention are listed in
-  https://github.com/emboss/text-first-starter/blob/main/CHANGELOG.md
+  Read the release notes for each version since your last update.
+  Follow the commit links for steps you have to do yourself.
+  https://github.com/emboss/text-first-starter/releases
