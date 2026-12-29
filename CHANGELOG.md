@@ -2,7 +2,7 @@
 
 Copier updates projects to the latest version listed here. Steps you have to do yourself are marked with **To do**.
 
-## 0.1.0 – unreleased
+## 0.1.0 – 2026-12-29
 
 First version as `text-first-starter`. Before, this repo contained only the skill `ai-commit`.
 

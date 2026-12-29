@@ -40,13 +40,13 @@ The three stubs contain comments that tell you what to fill in. You can take onl
 With [Copier](https://copier.readthedocs.io), here run through [uv](https://docs.astral.sh/uv/) so that you don't have to install it:
 
 ```bash
-uvx copier copy gh:emboss/text-first-starter my-project
+uvx copier@latest copy gh:emboss/text-first-starter my-project
 cd my-project
 git init
 ```
 
 Copier asks what you want, copies the files and prints what is left to do. It runs no code from this repo.
-It has to be version 9.19.3 or later. If yours is older, use `uvx copier@latest` instead of `uvx copier`.
+It has to be version 9.19.3 or later. Keep the `@latest`: with Python 3.10, plain `uvx copier` picks an older version, which stops with an error.
 
 **Without Copier**, copy the folder [`template/`](template/):
 
@@ -65,7 +65,7 @@ Start with a clean working tree, so that you can review everything with `git dif
 
 ```bash
 cd my-project
-uvx copier copy gh:emboss/text-first-starter .
+uvx copier@latest copy gh:emboss/text-first-starter .
 ```
 
 Without Copier, use the commands above with `cp -RPn`, which doesn't overwrite existing files.
@@ -91,7 +91,7 @@ and add the *why* yourself: it isn't in the code. The skill [`document-codebase`
 Updates are optional. If you used Copier and committed `.copier-answers.yml`, run this on a clean working tree:
 
 ```bash
-uvx copier update
+uvx copier@latest update
 ```
 
 This brings your project to the latest [release](CHANGELOG.md). Copier asks its questions again with your previous answers filled in,
