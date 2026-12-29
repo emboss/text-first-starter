@@ -202,11 +202,11 @@ class Repo:
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
-        if hooks:
-            self.activate_hooks()
-        if initial_commit:
+        if initial_commit:  # before the hooks are active: they start Python four times per commit, in almost every test
             self.git("add", "-A")
             self.git("commit", "-qm", "Initial commit")
+        if hooks:
+            self.activate_hooks()
 
     def activate_hooks(self) -> None:
         self.git("config", "core.hooksPath", ".githooks")

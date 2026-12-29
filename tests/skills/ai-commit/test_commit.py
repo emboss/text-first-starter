@@ -62,6 +62,13 @@ Human-Edits: unspecified (measured: no staged file to compare with AI edits)""")
         repo.commit(subject="First")
         self.assertEqual(len(repo.trailer("AI-Transcript")), 1)
 
+    def test_commit_before_the_first_export(self):
+        self.repo.write("x.txt", "x")
+        self.repo.git("add", "x.txt")
+        r = self.repo.commit("-m", "Unrelated")
+        self.assertEqual((self.repo.message(), r.stderr), ("Unrelated", ""))
+        self.assertFalse((self.repo.path / ".git/ai-log").exists())
+
     def test_later_commits_do_not_get_the_trailers(self):
         self.repo.export(self.session)
         self.assertIsNotNone(self.repo.state()["pending"])

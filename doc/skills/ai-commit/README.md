@@ -150,7 +150,7 @@ The tests are in [`tests/skills/ai-commit/`](../../../tests/skills/ai-commit/). 
 python3 -m unittest discover -s tests/skills/ai-commit -t tests
 ```
 
-They need only Python and Git, no API access or installed AI clients, and take about a minute.
+They need only Python and Git, no API access or installed AI clients, and take about half a minute.
 Use `-k Codex` or `-k Claude` to select client-specific classes. Run them all to include mixed and shared tests.
 
 | File | Covers |
