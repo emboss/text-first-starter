@@ -48,7 +48,7 @@ A feature typically goes through six phases, and most of them leave a document:
 | 2. Design | The decisions: contracts, models, Mermaid diagrams | `api-endpoints.md` |
 | 3. Plan | The implementation plan, reviewed before any code is written | `plans/2026-01-31-add-login.md` |
 | 4. Implement | Code, and updates to the discussion and design documents | |
-| 5. Test | Tests. They show how the code is meant to behave | |
+| 5. Test | Tests, based on the discussion and design, not on the code. They show how the code is meant to behave | |
 | 6. Refactor | Cleaner code, and documents without outdated parts | |
 
 None of this is mandatory. Skip phases and files a task doesn't need, and name files as you like. Only plans have a fixed place and a date in their name.

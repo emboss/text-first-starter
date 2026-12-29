@@ -22,6 +22,8 @@ Add your own pointers. Say when to read a document, and what it decides:
 ## Rules
 
 - When you change behavior, update the documents that describe it in the same change.
+- Base tests on the intended behavior, as described in `doc/` or agreed with the user, not on the code you just wrote.
+  If a test fails, find out which side is wrong before you change either. If the intended behavior is unclear, ask.
 - When the user approves a plan, e.g. in plan mode, save it before you change anything else.
   Use `doc/plans/YYYY-MM-DD-short-description.md` with today's date and a description in kebab case.
   Skip this if the plan is already a file in that folder. Never overwrite another plan.
