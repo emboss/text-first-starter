@@ -4,6 +4,10 @@ Copier updates projects to the latest version listed here. Steps you have to do 
 
 ## Unreleased
 
+- New plans in `doc/plans/` start with YAML front matter listing the clients and exact model IDs used during planning.
+  **To do** for existing projects — copy the plan-saving rule from [the template](template/AGENTS.md) into your `AGENTS.md`
+  and the front matter section from [the plans README](template/doc/plans/README.md) into your `doc/plans/README.md`.
+  Copier leaves both files alone. Existing plans can stay as they are.
 - `ai-commit`: short inline password assignments with letters and digits are now masked
 
 - `ai-commit`: GitHub Copilot is supported, as agent sessions in VS Code and in Copilot CLI, but not the "Local" chat.

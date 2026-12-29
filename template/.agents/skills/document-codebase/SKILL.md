@@ -48,7 +48,10 @@ Before writing anything, list each file, whether it is new or extended, and what
 - **`AGENTS.md`**: the entry point for AI agents, loaded with every task, so keep it short. It contains only:
   - rules people don't need, e.g. what requires permission, checks before finishing, generated code, commands that hang
   - pointers that say when to read a document, e.g. "Before you add or change an endpoint: `doc/api-endpoints.md`"
-  - if `doc/plans/` exists: the rule to save every approved plan there before the implementation starts, named as its `README.md` says
+  - if `doc/plans/` exists: the rule to save every approved plan there before the implementation starts.
+    Follow its `README.md` for the filename and YAML front matter, including the `clients` and `models` lists.
+    Require exact model IDs from the planning session metadata, including versions and variants.
+    Use `"unknown"` if only the family is known. Keep the approved plan complete and unchanged after the front matter.
   - if `doc/research/`, `doc/plans/` or `doc/ai-log/` exists: the rule to ignore the files in it unless the user adds one to the context, and that they are not binding
 - **`README.md`**: the entry point for people. Propose changes only if it is missing something essential or repeats what is now in `doc/`.
 

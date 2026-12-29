@@ -51,6 +51,8 @@ class SkillFileTest(unittest.TestCase):
 
     def test_agents_rules_depend_on_the_folders_present(self):
         self.assertRegex(self.skill, r"if doc/plans/ exists[^.]*save every approved plan[^.]*before the implementation")
+        self.assertRegex(self.skill, r"YAML front matter[^.]*clients and models")
+        self.assertIn("exact model IDs", self.skill)
         for folder in ("doc/research/", "doc/plans/", "doc/ai-log/"):
             with self.subTest(folder=folder):
                 self.assertRegex(self.skill, rf"if [^:]*{folder}[^:]*exists: [^.]*ignore the files"

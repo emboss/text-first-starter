@@ -102,8 +102,14 @@ class IgnoredFoldersTest(unittest.TestCase):
                 rule = re.search(r"(?m)^- When the user approves a plan.*\n(?:  .*\n)*", read(root / "AGENTS.md"))
                 self.assertIsNotNone(rule)
                 self.assertIn("`doc/plans/YYYY-MM-DD-short-description.md`", rule.group())
+                for term in ("YAML front matter", "`clients`", "`models`", "exact model IDs", "session metadata"):
+                    self.assertIn(term, rule.group())
                 rules.append(rule.group())
         self.assertEqual(len(set(rules)), 1)
+
+    def test_plan_front_matter_example(self):
+        guide = read(TEMPLATE / "doc/plans/README.md")
+        self.assertRegex(guide, r"(?m)^---\nclients: \[.+\]\nmodels: \[.+\]\n---$")
 
     def test_names_of_saved_plans(self):
         for plan in (PROJECT / "doc/plans").iterdir():

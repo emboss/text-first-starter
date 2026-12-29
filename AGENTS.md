@@ -83,9 +83,16 @@ For `ai-commit`:
 
   Tests must stay independent of each other for this: no shared files, no fixed paths outside their temporary folder.
 - Try the export with `--dry-run`. Without it, the script stages a log and replaces a prepared one that is not committed yet.
-- When the user approves a plan, e.g. in plan mode, save it before you change anything else: complete and unchanged,
-  as `doc/plans/YYYY-MM-DD-short-description.md` with today's date and a description in kebab case.
-  Skip this if the plan already is a file in that folder. Never overwrite another plan.
+  To verify model IDs in Codex, check only the `models` field in the front matter of a `--current-only --dry-run` export
+  for `--session "${CODEX_THREAD_ID:?Missing Codex thread ID}"`.
+- When the user approves a plan, e.g. in plan mode, save it before you change anything else.
+  Use `doc/plans/YYYY-MM-DD-short-description.md` with today's date and a description in kebab case.
+  Skip this if the plan is already a file in that folder. Never overwrite another plan.
+  Start with YAML front matter between `---` lines. Use two independent lists, `clients` and `models`, even for one entry.
+  Include all clients and models that helped create the plan, without duplicates.
+  Check the planning session metadata for exact model IDs. Keep the full version and variant, e.g. `gpt-6.3-astra`.
+  Use `"unknown"` if an identifier is missing or you only know the model family.
+  Follow the front matter with the complete, unchanged plan.
 - Ignore the files in `doc/research/` (collected material), `doc/plans/` (plans of past changes) and `doc/ai-log/` (past AI conversations),
   except each folder's `README.md`: don't read, search or cite them unless the user adds a specific file to the context or names it.
   Even then they are not binding and may be outdated or wrong. The other documents take precedence.

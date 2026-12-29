@@ -4,6 +4,37 @@ The implementation plans you approved, saved right before the work on them start
 
 Each plan is a Markdown file named after the date and its topic: `YYYY-MM-DD-short-description.md`, e.g. `2026-01-31-add-login.md`.
 
+## YAML front matter
+
+Each new file starts with two required lists, followed by the approved plan in full, unchanged.
+
+```yaml
+---
+clients: ["claude", "codex"]
+models: ["claude-opus-5-6", "gpt-5.3-codex"]
+---
+```
+
+Include all clients and models that helped create the plan, without duplicates. The order of the two lists doesn't tell you
+which client used which model. Keep the brackets even for one entry, e.g. `clients: ["codex"]`.
+
+Copy the exact model IDs from the planning session metadata, including the version and variant.
+For example, shortening `gpt-6.3-astra` to `gpt-6` loses both. Use `"unknown"` if an identifier is missing
+or you only know the model family.
+
+You can add fields that help you find or understand a plan later.
+
+| Optional field | Example | What it tells you |
+|---|---|---|
+| `title` | `"Add passwordless login"` | The topic, for an index of plans |
+| `approved_on` | `"2026-12-29"` | When you approved the plan, even if you rename the file |
+| `effort` | `"high"` | The reasoning effort used during planning |
+| `base_commit` | `"a1b2c3d"` | Which revision the plan was based on |
+| `issues` | `["#42", "#57"]` | Which requests or bugs the plan addresses |
+| `tags` | `["auth", "security"]` | Topics to group or filter plans by |
+
+Leave out anything that changes as you work, such as implementation status.
+
 ## Records, not documentation
 
 A plan describes a change, not the current state. It stays as it was approved, even if the implementation turned out differently, and nobody has to keep it up to date.
