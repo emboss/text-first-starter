@@ -126,7 +126,8 @@ This fallback cannot recover local deferrals. Keep the local state private. It c
 
 **Left out:** tool calls (commands, file edits, searches) with their results, and the assistant's thinking. The log is meant for rereading
 the conversation, not as an audit trail. The summary table shows how often each tool was used, and the commit's diff shows the code changes.
-Of a rejected tool call, the log names the tool and the first line of the command or the file.
+For a rejected call, the log names the tool and, when available, the file or the first line of the command.
+If Codex ran a script and the command or file can't be identified, only the tool name appears.
 
 Codex reads legacy user and assistant events and newer completed items, with message records as a fallback.
 It matches duplicate records within a turn so repeating the same exchange later still counts. In threads with
@@ -135,6 +136,7 @@ It omits injected instructions, private reasoning and compaction summaries. Imag
 Some clients omit decisions or the text of a plan. Unsupported events, malformed records
 and unavailable measurements are reported in notes. Entry types the exporter doesn't know are listed there by name,
 as are conversations that don't add up, e.g. replies without tokens. Both can mean that a client changed its format. Only explicitly recorded decisions are classified.
+Public messages Codex sent through a tool appear once, even when also recorded as ordinary replies.
 Answers to questions Codex asked while it kept working count as answers, not as prompts.
 
 "Prompts" counts what the user wrote to the assistant. Commands such as `/model`, shell commands (`!`) and interruptions appear in the log but are not counted.

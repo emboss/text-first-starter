@@ -17,8 +17,8 @@
   usage(entries)                            -> {response id: token counts and model}
   price(usage, rates)                       -> {category: USD per million tokens x tokens}, None if unknown
   edit_tracker(entries, root)               -> function(entry, files) that updates the AI's last file versions
-  spoken(block, result, detail)             -> Markdown: what a tool call told the user, i.e. a plan or a question that has
-      no recorded answer, otherwise "". Tool calls are not part of the log, so anything else in them is lost.
+  spoken(block, result, detail)             -> Markdown: a public message, a plan or an unanswered question from a tool
+      call, otherwise "". Tool calls are not part of the log, so anything else in them is lost.
   decision(name, inp, text, result, detail, summary)
                                             -> (type, heading, visible Markdown) of a tool call the user decided on
 

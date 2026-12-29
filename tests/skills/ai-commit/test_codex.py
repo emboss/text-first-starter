@@ -156,19 +156,93 @@ class CodexRolloutTest(RepoTestCase):
         self.assertIn("tool_calls: 4", log)
         self.assertNotIn("DIFF", log)
 
-    def test_secrets_in_rejected_exec_scripts_are_masked(self):
-        """Only the first line is shown. As a template literal, a value that spans several lines is recognized as one."""
+    def test_rejected_command_arguments_are_readable(self):
+        s = self.repo.session("a").user("Go")
+        s.item("CommandExecution", id="a", command=["/bin/bash", "-lc", "rm y\necho HIDDEN"], status="declined")
+        s.item("CommandExecution", id="b", command=["git", "switch", "main"], status="declined")
+        log = self.repo.export(s, "--dry-run")
+        self.assertIn("rejected `CommandExecution` rm y\n", log)
+        self.assertIn("rejected `CommandExecution` git switch main\n", log)
+        self.assertNotIn("HIDDEN", log)
+
+    def test_rejected_exec_scripts_show_only_commands_or_files(self):
         s = self.repo.session("a").user("Go")
         for script in ('await tools.exec_command({cmd: "MY_TOKEN=hunter2secret ./run"});',
-                       'const a = {password: "examplepassword\\nsecondsecret", label: "x"};',
-                       'const b = {password: "firstsecret\\n' + 'x\\n' * 70 + 'lastsecret"};'):
+                       'await tools.apply_patch("*** Begin Patch\\n*** Update File: a.txt\\n+HIDDEN\\n*** End Patch");',
+                       'text(await tools.web__run({search_query: [{q: "HIDDEN"}]}));',
+                       'const a = {password: "examplepassword\\nsecondsecret", label: "x"};'):
             s.exec(script, status="declined")
         log = self.repo.export(s, "--dry-run")
-        self.assertEqual(log.count("rejected `exec` "), 3)
+        self.assertEqual(log.count("rejected `exec`\n"), 2)
+        self.assertIn("rejected `exec` a.txt\n", log)
         self.assertIn("MY_TOKEN=[REDACTED]", log)
-        self.assertIn("const a = {password: `[REDACTED]`", log)
-        for value in ("hunter2secret", "examplepassword", "secondsecret", "firstsecret", "lastsecret"):
+        for value in ("hunter2secret", "examplepassword", "secondsecret", "const a", "tools.", "HIDDEN"):
             self.assertNotIn(value, log)
+
+    def test_rejected_multiline_command_is_masked_before_shortening(self):
+        s = self.repo.session("a").user("Go")
+        command = 'echo "password: `firstsecret\n' + 'x\n' * 70 + 'lastsecret`"'
+        s.exec("await tools.exec_command({cmd: " + json.dumps(command) + "});", status="declined")
+        log = self.repo.export(s, "--dry-run")
+        self.assertIn("[REDACTED]", log)
+        self.assertNotIn("firstsecret", log)
+
+    def test_answers_in_text_blocks(self):
+        s = self.repo.session("a").user("Go")
+        questions = [{"id": "db", "question": "Which DB?", "options": [{"label": "SQLite"}]}]
+        answer = json.dumps({"answers": {"db": {"answers": ["SQLite"]}}})
+        s.tool("request_user_input", {"questions": questions}, [{"type": "input_text", "text": answer}])
+        log = self.repo.export(s, "--dry-run")
+        self.assertIn("**Which DB?**\n\n- Options: SQLite\n- Answer: **SQLite**", log)
+        self.assertEqual(log.count("Which DB?"), 1)
+        self.assertIn("answers: 1", log)
+        self.assertNotIn("no readable answer", log)
+
+    def test_public_messages_from_tools_are_kept_once_per_occurrence(self):
+        s = self.repo.session("a").user("Go")
+
+        def send(message):
+            s.tool("send_message_to_user_async", {"message": message}, '{"accepted":true}')
+
+        send("First update")
+        send("Second update")
+        s.assistant("Second update")
+        s.item("AgentMessage", content=[{"type": "Text", "text": "Second update"}])
+        send("Second update")
+        s.context().user("Again").assistant("First update")
+        send("Final update MY_TOKEN=hunter2secret")
+        log = self.repo.export(s, "--dry-run")
+        self.assertEqual(log.count("First update"), 2)
+        self.assertEqual(log.count("Second update"), 2)
+        self.assertIn("First update\n\nSecond update", log)
+        self.assertIn("Final update MY_TOKEN=[REDACTED]", log)
+        self.assertIn("tool_calls: 4", log)
+        for text in ("hunter2secret", "accepted", "send_message_to_user_async"):
+            self.assertNotIn(text, log.split("## Conversation")[1])
+
+    def test_completed_items_keep_messages_and_answers(self):
+        s = self.repo.session("a").user("Go")
+        s.item("DynamicToolCall", id="a", tool="send_message_to_user_async",
+               arguments={"message": "Public update"}, result={"accepted": True})
+        s.item("DynamicToolCall", id="b", tool="request_user_input",
+               arguments={"questions": [{"id": "q", "question": "Which size?"}]},
+               result=[{"type": "output_text", "text": '{"answers":'},
+                       {"type": "output_text", "text": '{"q":{"answers":["Small"]}}}'}])
+        s.item("WebSearch", id="c", query="PRIVATE QUERY", results=["PRIVATE RESULT"])
+        log = self.repo.export(s.assistant("Done"), "--dry-run")
+        self.assertIn("Public update", log)
+        self.assertIn("**Which size?**\n\n- Answer: **Small**", log)
+        self.assertIn("tool_calls: 3", log)
+        self.assertNotIn("PRIVATE", log)
+
+    def test_failed_messages_are_left_out(self):
+        s = self.repo.session("a").user("Go")
+        s.tool("send_message_to_user_async", {"message": "NOT ACCEPTED"}, '{"accepted":false}')
+        s.response("function_call", call_id="a", name="send_message_to_user_async", arguments='{"message":"FAILED"}')
+        s.response("function_call_output", call_id="a", status="failed", output="tool error")
+        log = self.repo.export(s.assistant("Done"), "--dry-run")
+        for text in ("NOT ACCEPTED", "FAILED", "tool error"):
+            self.assertNotIn(text, log)
 
     def test_questions_without_an_answer_are_kept(self):
         s = self.repo.session("a").user("Go").ask("Which DB?", "SQLite", "Postgres").ask("Which cache?")

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -33,7 +34,7 @@ IGNORED = frozenset((
     "response_item/additional_tools", "response_item/configuration_update",
     # Private reasoning
     "event_msg/agent_reasoning", "event_msg/reasoning", "item/Reasoning", "response_item/reasoning",
-    # Effects of tool calls and exec scripts, which are in the log themselves
+    # Effects of tool calls and exec scripts
     "event_msg/web_search_end", "item/Extension:web.search", "item/Extension:clock.sleep", "item/ImageView"))
 PARTS = {"text", "input_text", "output_text", "image", "input_image", "local_image", "localimage"}
 ROLES = {"user", "assistant", "developer", "system"}
@@ -197,8 +198,18 @@ def async_answers(text):
     return [{"question": string(r.get("question")), "answer": r["answer"]} for r in rows] if valid else None
 
 
+def output_fields(output):
+    """Function results can contain JSON directly or in a list of text blocks."""
+    if isinstance(output, list):
+        output = "".join(b.get("text", "") for b in message_blocks(output))
+    return arguments(output)
+
+
 def sync_answers(inp, output):
-    answers = arguments(output).get("answers")
+    fields = output_fields(output)
+    if "answers" not in fields:
+        return None  # distinguish an unreadable result from an empty set of answers
+    answers = fields["answers"]
     if not isinstance(answers, dict):
         return [{"answer": answers}] if answers else []
     asked = {q.get("id"): q for q in map(obj, inp.get("questions") or [])}
@@ -215,6 +226,8 @@ def asked_questions(inp):
 
 
 def spoken(block, result, detail):
+    if block.get("public_message"):
+        return block["public_message"]
     return answers_text(block.get("open") or [])
 
 
@@ -252,9 +265,16 @@ def summary(name, inp):
     text = string(inp.get("input"))
     if name == "exec":
         command = COMMAND.search(text)
-        return unquote(command[1]) if command else ", ".join(PATCH_FILE.findall(text)) or text
+        # Decode the original command before masking. Only expand scripts to find patch paths.
+        return unquote(command[1]) if command else ", ".join(PATCH_FILE.findall(readable(text)))
     if name == "apply_patch":
         return ", ".join(obj(inp.get("changes")) or PATCH_FILE.findall(text))
+    argv = inp.get("command")
+    if isinstance(argv, list) and all(isinstance(arg, str) for arg in argv):
+        if (len(argv) == 3 and Path(argv[0]).name in ("sh", "bash", "zsh", "dash", "fish")
+                and argv[1] in ("-c", "-lc")):
+            return argv[2]
+        return shlex.join(argv)
     return ""
 
 
@@ -268,18 +288,31 @@ def arguments(value):
 
 
 def tool(call_id, name, inp):
-    # The summary of a rejected call is published. Secrets that span lines are only recognized in the readable form.
-    if name == "exec" and isinstance(inp.get("input"), str):
-        inp = {"input": readable(inp["input"])}
-    return {"type": "tool_use", "name": name, "id": call_id, "input": inp, "summary": summary(name, inp)}
+    block = {"type": "tool_use", "name": name, "id": call_id, "input": inp, "summary": summary(name, inp)}
+    if name in ("request_user_input", "request_user_input_async"):
+        block["open"] = asked_questions(inp)
+    return block
 
 
-def result(call_id, output, error=False):
+def result(call_id, output, error, call, notes):
+    block = {"type": "tool_result", "tool_use_id": call_id, "is_error": error}
+    if call.get("name") == "request_user_input":
+        answers = sync_answers(call["input"], output)
+        if answers:
+            block["answers"] = answers
+            answered = {a.get("question") for a in answers}
+            call["open"] = [q for q in call["open"] if q["question"] not in answered] if None not in answered else []
+        elif answers is None:
+            notes.append("A Codex question has no readable answer.")
+    elif call.get("name") == "send_message_to_user_async":
+        if error or output_fields(output).get("accepted") is False:
+            call.pop("public_message", None)
     if isinstance(output, list):
         output = message_blocks(output)
     elif not isinstance(output, str):
         output = json.dumps(output, ensure_ascii=False)
-    return {"type": "tool_result", "tool_use_id": call_id, "content": output, "is_error": error}
+    block["content"] = output
+    return block
 
 
 def usage_counts(raw):
@@ -436,6 +469,7 @@ def read(path: Path, paths: dict, notes: list[str]):
     has_compaction = any(r["type"] == "compacted" for r in records)
     model, effort, cwd = "", "", meta.get("cwd")
     entries, seen, calls_made = [], set(), {}
+    public_replies, notifications = Counter(), []
     in_skill, asked = False, {}  # question -> (its options, asked by this skill?, the open questions of that call)
     boundary = meta.get("subagent_history_start_ordinal")
     if boundary is None:
@@ -467,6 +501,17 @@ def read(path: Path, paths: dict, notes: list[str]):
             if content is not None:
                 entry["message"] = {"content": content}
             entries.append(entry)
+
+        def emit_call(call):
+            calls_made[call["id"]] = call
+            if call["name"] == "send_message_to_user_async":
+                if call["id"] not in failed and p.get("status") not in ("failed", "declined"):
+                    call["public_message"] = string(call["input"].get("message"))
+                    notifications.append((turns[i], call))
+            elif call["name"] == "request_user_input_async":
+                for q in call["open"]:
+                    asked[q["question"]] = q["options"], in_skill, call["open"]
+            emit("assistant", [call])
 
         names = unknown(r)
         if names:  # without a uuid, so that it can't mark the end of an export
@@ -532,6 +577,8 @@ def read(path: Path, paths: dict, notes: list[str]):
                 continue
             if role == "user":
                 in_skill = bool(SKILL.match(text))
+            else:
+                public_replies[turn, text] += 1
             emit("prompt" if role == "user" else "assistant", parts, skill=role == "user" and in_skill)
             continue
 
@@ -542,15 +589,10 @@ def read(path: Path, paths: dict, notes: list[str]):
             seen.add(call_id)
             name = string(p.get("name")) or t
             inp = arguments(p.get("arguments", p.get("input", p.get("action", {}))))
-            block = calls_made[call_id] = tool(call_id, name, inp)
-            if name in ("request_user_input", "request_user_input_async"):
-                block["open"] = asked_questions(inp)  # until an answer turns up
-            if name == "request_user_input_async":
-                for q in block["open"]:
-                    asked[q["question"]] = q["options"], in_skill, block["open"]
+            block = tool(call_id, name, inp)
             if t in ("local_shell_call", "web_search_call"):
                 block["no_result"] = True  # none is recorded for these
-            emit("assistant", [block])
+            emit_call(block)
             if name == "apply_patch" and call_id not in patch_ids and call_id not in failed:
                 patch = string(inp.get("input", inp.get("patch")))
                 touched = PATCH_FILE.findall(patch)
@@ -560,17 +602,8 @@ def read(path: Path, paths: dict, notes: list[str]):
             if record == "item" and call_id in outputs:
                 continue
             output = p.get("output", p.get("content", ""))
-            block = result(call_id, output, p.get("status") in ("failed", "declined"))
             call = calls_made.get(call_id, {})
-            if call.get("name") == "request_user_input":
-                answers = sync_answers(call["input"], output)
-                if answers:
-                    block["answers"] = answers
-                    answered = {a.get("question") for a in answers}
-                    call["open"] = [q for q in call["open"] if q["question"] not in answered] if None not in answered else []
-                elif "answers" not in arguments(output):
-                    notes.append("A Codex question has no readable answer.")
-            emit("tool_result", [block])
+            emit("tool_result", [result(call_id, output, p.get("status") in ("failed", "declined"), call, notes)])
             if p.get("status") == "declined" and call_id not in declined:
                 emit("declined", [call] if call else [])
         elif t in ("patch_apply_end", "FileChange"):
@@ -580,7 +613,7 @@ def read(path: Path, paths: dict, notes: list[str]):
                 emit("assistant", [call])
             if call_id not in outputs:
                 emit("tool_result", [result(call_id, p.get("stdout") or p.get("stderr") or status,
-                                            status in ("failed", "declined"))])
+                                            status in ("failed", "declined"), call, notes)])
             if status == "declined":
                 emit("declined", [call])
             elif p.get("success") is True or (status == "completed" and p.get("success") is not False):
@@ -591,16 +624,22 @@ def read(path: Path, paths: dict, notes: list[str]):
                 inp = p.get("arguments", {"command": p.get("command", p.get("query", ""))})
                 call = tool(call_id, string(p.get("tool")) or t, arguments(inp))
             if call_id not in calls:
-                emit("assistant", [call])
+                emit_call(call)
             if call_id not in outputs:
                 output = p.get("aggregated_output", p.get("result", p.get("output", "")))
-                emit("tool_result", [result(call_id, output, p.get("status") in ("failed", "declined"))])
+                emit("tool_result", [result(call_id, output, p.get("status") in ("failed", "declined"), call, notes)])
             if p.get("status") == "declined":
                 emit("declined", [call])
         elif t == "Plan":
             emit("assistant", message_blocks(p.get("text")))
         elif t == "turn_aborted" and p.get("reason") in ("interrupted", "user_interrupt"):
             emit("interrupt")
+    # A public message may also appear before or after its tool call as an ordinary reply.
+    for turn, block in notifications:
+        key = turn, block.get("public_message", "").strip()
+        if public_replies[key]:
+            public_replies[key] -= 1
+            block.pop("public_message", None)
     return entries
 
 

@@ -2,6 +2,11 @@
 
 Copier updates projects to the latest version listed here. Steps you have to do yourself are marked with **To do**.
 
+## Unreleased
+
+- `ai-commit`: Codex logs now keep public messages sent through a tool and answers recorded in text blocks.
+  Rejected calls show the command or file when available. The JavaScript that ran a tool stays out of the log
+
 ## 0.2.0 – 2026-12-29
 
 - `ai-commit`: the logs contain only the conversation. Tool calls, their results and thinking are left out, which makes the logs much shorter.
