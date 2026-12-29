@@ -150,6 +150,7 @@ Answers to questions Codex asked while it kept working count as answers, not as 
 
 The Copilot log follows what the chat window shows: your messages as displayed, without the context the client adds to them,
 and the names of attachments, but not their content. Messages added by skills, other agents or Autopilot are not yours and are left out.
+Automatic model-selection notices recorded within the exported turns are included; the resolved model ID is used for subsequent replies and usage.
 Questions and plan reviews count as your decision only if the transcript records that you answered them;
 without that record, the question is shown with the recorded result. Turns you removed with "rewind" or by editing an earlier message
 are gone from Copilot's transcript as well. A typed `/ai-commit` and the turns that run the skill are left out.

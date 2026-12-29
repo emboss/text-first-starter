@@ -20,7 +20,8 @@ PRICE_NOTE = ("GitHub's recorded charge in AI credits, at the credit price as of
 # What event logs consist of, see "When a format changes" in
 # https://github.com/emboss/text-first-starter/blob/main/doc/skills/ai-commit/README.md
 USED = frozenset((
-    "session.start", "session.resume", "session.model_change", "session.compaction_complete", "session.usage_record",
+    "session.start", "session.resume", "session.model_change", "session.auto_mode_resolved",
+    "session.compaction_complete", "session.usage_record",
     "user.message", "assistant.message", "tool.execution_start", "tool.execution_complete", "tool.user_requested",
     "human_response.recorded", "permission.completed", "skill.invoked", "skill.invoked_ref", "abort"))
 IGNORED = frozenset((
@@ -34,7 +35,7 @@ IGNORED = frozenset((
     "session.task_complete",
     # Bookkeeping
     "assistant.turn_start", "assistant.turn_end", "hook.start", "hook.end", "session.compaction_start",
-    "session.auto_mode_resolved", "session.autopilot_objective_changed", "session.binary_asset",
+    "session.autopilot_objective_changed", "session.binary_asset",
     "session.canvas.recorded", "session.canvas.removed", "session.completion_receipt", "session.context_changed",
     "session.context_cleared", "session.error", "session.info", "session.warning", "session.handoff",
     "session.journal_link", "session.mode_changed", "session.mode_notice_delivered", "session.model_deselected",
@@ -230,6 +231,17 @@ def read(path: Path, paths: dict, notes: list[str]):
             version = string(data.get("copilotVersion")) or version
             model = string(data.get("newModel") or data.get("selectedModel")) or model
             effort = string(data.get("reasoningEffort")) or effort
+        elif event == "session.auto_mode_resolved":
+            chosen = string(data.get("chosenModel"))
+            if not chosen:
+                notes.append("Copilot automatic model selection has no recorded model.")
+            if chosen and not sub:
+                model = chosen
+            notice = string(data.get("selectionReason"))
+            if notice:
+                emit("assistant", [{"type": "text", "text": notice}], model=chosen, effort=effort, synthetic=True)
+            elif chosen:
+                emit("", model=chosen)
         elif event == "user.message":
             source = string(data.get("source"))
             if (sub or source not in ("", "user") or data.get("isAutopilotContinuation")

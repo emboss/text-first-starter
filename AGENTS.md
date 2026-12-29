@@ -4,7 +4,7 @@ Read these first; they are not repeated here:
 
 - [README.md](README.md): purpose, use for new and existing projects, updates, structure of this repo, how to run the tests
 - [doc/skills/](doc/skills/): one README per skill in `template/`. Read the one of the skill you are working on.
-  Skills only for this repo have just their `SKILL.md`: `sync-transcript-formats`
+  Skills only for this repo have just their `SKILL.md`: `sync-transcript-formats`, `update-ai-pricing`
 
 For `ai-commit`:
 

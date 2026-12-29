@@ -132,6 +132,43 @@ class CopilotTest(RepoTestCase):
         log = self.log(self.start().assistant("Working").add("abort", reason="user_initiated"))
         self.assertIn("interrupted Copilot", log)
 
+    def test_auto_selection_notice_and_resolved_model(self):
+        s = self.repo.session("a").add("session.model_change", newModel="auto").user("Go")
+        s.add("session.auto_mode_resolved", chosenModel="model-routed-test",
+              selectionReason="Router chose a model. password=hunter2", candidateModels=["not-selected"])
+        s.add("assistant.message", content="Done")
+        s.add("session.usage_record", usage={"inputTokens": 1, "outputTokens": 1})
+        log = self.log(s)
+        self.assertIn("Router chose a model. password=[REDACTED]", log)
+        self.assertNotIn("hunter2", log)
+        self.assertIn('models: ["model-routed-test"]', log)
+        self.assertNotIn("not-selected", log)
+
+    def test_auto_selection_without_notice_before_prompt(self):
+        s = self.repo.session("a").add("session.model_change", newModel="auto")
+        s.add("session.auto_mode_resolved", chosenModel="model-routed-test")
+        s.user("Go").add("assistant.message", content="Done")
+        s.add("session.usage_record", usage={"inputTokens": 1, "outputTokens": 1})
+        self.assertIn('models: ["model-routed-test"]', self.log(s))
+
+    def test_auto_selection_with_invalid_model_is_reported(self):
+        s = self.repo.session("a").add("session.model_change", newModel="auto").user("Go")
+        s.add("session.auto_mode_resolved", chosenModel=[], selectionReason="A model was selected.")
+        s.add("assistant.message", content="Done")
+        s.add("session.usage_record", usage={"inputTokens": 1, "outputTokens": 1})
+        log = self.log(s)
+        self.assertIn("A model was selected.", log)
+        self.assertIn("Copilot automatic model selection has no recorded model.", log)
+
+    def test_subagent_selection_does_not_change_main_model(self):
+        s = self.start().add("session.auto_mode_resolved", agent="sub", chosenModel="other-model",
+                             selectionReason="Child routing notice.")
+        s.add("assistant.message", content="Done")
+        s.add("session.usage_record", usage={"inputTokens": 1, "outputTokens": 1})
+        log = self.log(s)
+        self.assertIn('models: ["claude-opus-5-6"]', log)
+        self.assertNotIn("Child routing notice.", log)
+
     def test_subagents_count_but_are_not_shown(self):
         log = self.log(self.start().assistant("SUBAGENT TEXT", agent="x").assistant("ok"))
         self.assertNotIn("SUBAGENT TEXT", log)

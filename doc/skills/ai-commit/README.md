@@ -112,10 +112,13 @@ Paths are relative to a project that uses the skill. In this repository the file
 
 ### Maintenance
 
-- **Prices** are updated by hand in `.ai-commit/pricing.json`, with one block per provider, from the linked
+- **Prices** are maintained in `.ai-commit/pricing.json`, with one block per provider, from the linked
   [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing),
   [OpenAI](https://developers.openai.com/api/docs/pricing/) and
-  [GitHub](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing) pages. Update the provider's `as_of` date.
+  [GitHub](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing) pages. In this repository,
+  run `/update-ai-pricing` (Claude Code, Copilot) or `$update-ai-pricing` (Codex) to check and update them.
+  The [repository-only skill](../../../.agents/skills/update-ai-pricing/SKILL.md) describes the workflow and
+  how it handles unverifiable prices. Projects can update the file by hand.
   Copilot records each request's charge in `copilotUsage.totalNanoAiu`. Divide by a billion for AI credits.
   GitHub's block only needs the USD price of a credit. The optional `tokenDetails` supply the breakdown
   only when their charges add up to the recorded total.
