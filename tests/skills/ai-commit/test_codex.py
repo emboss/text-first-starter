@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from .helpers import EXPORT, RepoTestCase
-from clients.codex import patched
+from clients.codex import patched, readable
 
 
 class CodexRolloutTest(RepoTestCase):
@@ -137,46 +137,58 @@ class CodexRolloutTest(RepoTestCase):
         s.event("patch_apply_end", call_id="abc", status="declined")
         s.tool("request_user_input", {"questions": []}, json.dumps({"answers": {"q": {"answers": ["Kotlin"]}}}))
         log = self.repo.export(s, "--dry-run")
-        self.assertNotIn("hunter2secret", log)
-        for value in ("Patch output", "tool_calls: 2", "answers: 1", "Kotlin", "tool_calls_rejected: 1"):
+        for value in ("hunter2secret", "Patch output"):
+            self.assertNotIn(value, log)
+        for value in ("tool_calls: 2", "answers: 1", "Kotlin", "tool_calls_rejected: 1", "rejected `apply_patch` x"):
             self.assertIn(value, log)
 
-    def test_exec_scripts_are_readable(self):
+    def test_rejected_calls_are_named(self):
         s = self.repo.session("a").user("Go")
-        s.exec('const r = await tools.exec_command({"cmd": "cat <<EOF\\nprice: `${x}`\\nEOF", workdir: "/"});\ntext(r);')
-        s.exec('// it\'s "quoted\ntext(\'"\');\nawait tools.apply_patch("*** Begin Patch\\n*** Update File: a.txt\\n+x\\n*** End Patch");')
-        s.exec("text(1);")
+        s.response("function_call", call_id="a", name="exec_command", arguments='{"cmd": "rm x"}')
+        s.response("function_call_output", call_id="a", output="rejected", status="declined")
+        s.patch("a.txt", status="declined", type="update", unified_diff="DIFF")
+        s.item("CommandExecution", id="c", command="rm y", status="declined")
+        s.exec('await tools.exec_command({cmd: "rm z"});', status="declined")
         log = self.repo.export(s, "--dry-run")
-        self.assertIn('```javascript\nconst r = await tools.exec_command({"cmd": `cat <<EOF\nprice: \\`\\${x}\\`\nEOF`, workdir: "/"});\ntext(r);\n```', log.replace("````javascript", "```javascript").replace("\n````", "\n```"))
-        self.assertIn("text('\"');\nawait tools.apply_patch(`*** Begin Patch\n*** Update File: a.txt\n+x\n", log)
-        for heading in ("<code>cat &lt;&lt;EOF</code>", "<code>a.txt</code>", "<code>text(1);</code>"):
-            self.assertIn(heading, log)
+        for text in ("`exec_command` rm x", "`apply_patch` a.txt", "`CommandExecution` rm y", "`exec` rm z"):
+            self.assertRegex(log, rf"### 🧑 User · \d\d:\d\d · rejected {text}\n")
+        self.assertIn("tool_calls_rejected: 4", log)
+        self.assertIn("tool_calls: 4", log)
+        self.assertNotIn("DIFF", log)
 
-    def test_secrets_in_exec_scripts_are_masked(self):
+    def test_secrets_in_rejected_exec_scripts_are_masked(self):
+        """Only the first line is shown. As a template literal, a value that spans several lines is recognized as one."""
         s = self.repo.session("a").user("Go")
-        s.exec('await tools.exec_command({cmd: "cat > .env <<EOF\\npassword: hunter2secret\\nEOF"});')
-        s.exec('await tools.exec_command({cmd: "MY_TOKEN=hunter2secret ./run"});')
-        self.assertNotIn("hunter2secret", self.repo.export(s, "--dry-run"))
-
-    def test_multiline_secrets_in_exec_summary_and_body(self):
-        s = self.repo.session("a").user("Go")
-        s.exec('const config = {password: "examplepassword\\nsecondsecret", label: "ordinary\\ntext"};')
-        s.exec('await tools.exec_command({cmd:"printf hi",env:{API_KEY:"syntheticsecret\\n"}});')
-        s.exec('const cfg = {password: "firstsecret\\n' + 'x\\n' * 70 + 'lastsecret"};')
-        self.repo.export(s)
-        log = self.repo.log()
-        for value in ("examplepassword", "secondsecret", "syntheticsecret", "firstsecret", "lastsecret"):
+        for script in ('await tools.exec_command({cmd: "MY_TOKEN=hunter2secret ./run"});',
+                       'const a = {password: "examplepassword\\nsecondsecret", label: "x"};',
+                       'const b = {password: "firstsecret\\n' + 'x\\n' * 70 + 'lastsecret"};'):
+            s.exec(script, status="declined")
+        log = self.repo.export(s, "--dry-run")
+        self.assertEqual(log.count("rejected `exec` "), 3)
+        self.assertIn("MY_TOKEN=[REDACTED]", log)
+        self.assertIn("const a = {password: `[REDACTED]`", log)
+        for value in ("hunter2secret", "examplepassword", "secondsecret", "firstsecret", "lastsecret"):
             self.assertNotIn(value, log)
-        self.assertIn("ordinary\ntext", log)
-        self.assertIn("[REDACTED]", log)
 
-    def test_file_changes_are_shown_as_a_diff(self):
-        s = self.repo.session("a").user("Go").write("new.txt", "one\ntwo\n")
-        s.patch("a.txt", type="update", unified_diff="@@ -1 +1 @@\n-old\n+new\n")
+    def test_questions_without_an_answer_are_kept(self):
+        s = self.repo.session("a").user("Go").ask("Which DB?", "SQLite", "Postgres").ask("Which cache?")
+        questions = [{"id": "1", "question": "Which color?", "options": [{"label": "Red"}]}, {"id": "2", "question": "Which size?"}]
+        s.tool("request_user_input", {"questions": questions}, json.dumps({"answers": {"2": {"answers": ["Small"]}}}))
+        s.reply("Which cache?", "Redis").assistant("ok")
         log = self.repo.export(s, "--dry-run")
-        self.assertIn("```diff\n--- /dev/null\n+++ new.txt\n+one\n+two\n```", log)
-        self.assertIn("```diff\n--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-old\n+new\n```", log)
-        self.assertIn("<b>apply_patch</b> <code>new.txt</code>", log)
+        self.assertIn("**Which DB?**\n\n- Options: SQLite · Postgres\n- Answer: **(no answer)**", log)
+        self.assertIn("**Which color?**\n\n- Options: Red\n- Answer: **(no answer)**", log)
+        self.assertIn("**Which size?**\n\n- Answer: **Small**", log)
+        self.assertIn("**Which cache?**\n\n- Answer: **Redis**", log)
+        for question in ("Which DB?", "Which color?", "Which size?", "Which cache?"):
+            self.assertEqual(log.count(question), 1, question)
+        self.assertIn("answers: 2", log)
+
+    def test_question_with_an_unreadable_result_is_reported(self):
+        s = self.repo.session("a").user("Go").tool("request_user_input", {"questions": [{"id": "1", "question": "Sure?"}]}, "NEW FORMAT")
+        log = self.repo.export(s, "--dry-run")
+        self.assertIn("**Sure?**", log)
+        self.assertIn("no readable answer", log)
 
     def test_async_answers_are_decisions(self):
         s = self.repo.session("a").user("Go").ask("Which DB?", "SQLite", "Postgres").assistant("Meanwhile")
@@ -288,8 +300,9 @@ class CodexRolloutTest(RepoTestCase):
         s.item("CommandExecution", id="a", command="echo synthetic", aggregated_output="success")
         s.item("FileChange", id="b", status="completed", changes={"a.txt": {"type": "add", "content": "added"}})
         log = self.repo.export(s, "--dry-run")
-        for value in ("echo synthetic", "success", "added", "tool_calls: 2"):
-            self.assertIn(value, log)
+        self.assertIn("tool_calls: 2", log)
+        for value in ("echo synthetic", "success", "added"):
+            self.assertNotIn(value, log)
 
     def test_skill_with_args_does_not_hide_unrelated_prompt(self):
         s = self.repo.session("a").user("Question").assistant("Response").ai_commit()
@@ -334,6 +347,17 @@ class CodexRolloutTest(RepoTestCase):
             s.response("function_call", call_id=call, name="exec_command", arguments='{"cmd":"false"}')
             s.response("function_call_output", call_id=call, output="Failed", status=status)
         self.assertIn("tool_calls_rejected: 1", self.repo.export(s, "--dry-run"))
+
+
+class ReadableTest(unittest.TestCase):
+    def test_multiline_strings_become_template_literals(self):
+        for script, expected in [
+            ('f({"cmd": "cat <<EOF\\nprice: `${x}`\\nEOF", workdir: "/"});', 'f({"cmd": `cat <<EOF\nprice: \\`\\${x}\\`\nEOF`, workdir: "/"});'),
+            ('// it\'s "quoted\ntext(\'"\');\nf("a\\nb");', '// it\'s "quoted\ntext(\'"\');\nf(`a\nb`);'),
+            ("text(1);", "text(1);"),
+        ]:
+            with self.subTest(script=script):
+                self.assertEqual(readable(script), expected)
 
 
 class PatchedTest(unittest.TestCase):

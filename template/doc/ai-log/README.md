@@ -121,18 +121,18 @@ This fallback cannot recover local deferrals. Keep the local state private. It c
 - **Summary tables** with the same data for human readers.
 - **The conversation.** Recorded prompts and public replies appear in full, including prompts sent while the assistant was working.
   The user's other decisions are visible entries too: where recorded, answers to questions, approved and rejected plans,
-  rejected tool calls and interruptions.
-- **Tool calls** (commands, file edits, searches) in collapsible blocks. Their input and output, **file edits included**,
-  are cut off after 60 lines or 4,000 characters. The commit's diff shows the complete code changes.
-  Codex runs many tools from small JavaScript programs (`exec`). For readability, multi-line strings in them are shown
-  as template literals with real line breaks.
-- **Claude's thinking**, only where Claude Code stored it as text, which it often doesn't.
+  rejected tool calls and interruptions. Questions that were not answered are kept as well.
+  The output of commands the user ran (`/…`, `!…`) is cut off after 60 lines or 4,000 characters.
+
+**Left out:** tool calls (commands, file edits, searches) with their results, and the assistant's thinking. The log is meant for rereading
+the conversation, not as an audit trail. The summary table shows how often each tool was used, and the commit's diff shows the code changes.
+Of a rejected tool call, the log names the tool and the first line of the command or the file.
 
 Codex reads legacy user and assistant events and newer completed items, with message records as a fallback.
 It matches duplicate records within a turn so repeating the same exchange later still counts. In threads with
 user-facing events, raw user messages from other turns need a recorded response to distinguish them from injected context.
 It omits injected instructions, private reasoning and compaction summaries. Images are represented by placeholders.
-Some clients shorten tool results before saving them or omit decisions. Unsupported events, malformed records
+Some clients omit decisions or the text of a plan. Unsupported events, malformed records
 and unavailable measurements are reported in notes. Entry types the exporter doesn't know are listed there by name,
 as are conversations that don't add up, e.g. replies without tokens. Both can mean that a client changed its format. Only explicitly recorded decisions are classified.
 Answers to questions Codex asked while it kept working count as answers, not as prompts.
@@ -145,7 +145,7 @@ Before anything is written or cut off, common secret formats are masked: private
 passwords in URLs and in `password: …`-style settings. Local paths are shortened (repository root → `.`, home directory → `~`).
 
 This is a safety net, not a guarantee. Secrets in unusual formats are not recognized, and **your username can still appear**,
-e.g. in the output of `ls -l`. Add such strings to `redact.txt` and read the log before you publish it.
+e.g. in a reply that quotes the output of `ls -l`. Add such strings to `redact.txt` and read the log before you publish it.
 
 ### Tokens and cost
 

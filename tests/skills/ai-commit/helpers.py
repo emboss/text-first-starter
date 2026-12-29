@@ -155,11 +155,11 @@ class CodexSession:
     def write(self, file, content):
         return self.patch(file, type="add", content=content)
 
-    def exec(self, script, result="Script completed"):
+    def exec(self, script, result="Script completed", **fields):
         """Newer versions run most tools from a script."""
         call = f"exec-{len(self.entries)}"
         self.response("custom_tool_call", call_id=call, name="exec", input=script)
-        return self.response("custom_tool_call_output", call_id=call, output=[{"type": "input_text", "text": result}])
+        return self.response("custom_tool_call_output", call_id=call, output=[{"type": "input_text", "text": result}], **fields)
 
     def ask(self, question, *options):
         return self.tool("request_user_input_async", {"questions": [{"title": question, "options": options}]}, '{"accepted": true}')

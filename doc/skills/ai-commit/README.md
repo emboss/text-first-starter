@@ -12,6 +12,7 @@ are often the more instructive part. This skill makes them part of the project h
 
 - **Transparent:** readers can follow the recorded dialogue behind every commit: prompts, replies, your decisions,
   the model, tokens, estimated cost, and how much was edited by hand.
+- **Made for rereading:** the log contains what was said, not an audit trail. Tool calls, their results and thinking are left out.
 - **Little overhead:** one command before you commit. Everything except the optional message proposal is done by a script, not by the model.
 - **You stay in charge:** the commit message is yours. Nothing is committed until you have had the chance to review the log.
 
@@ -158,9 +159,9 @@ Use `-k Codex` or `-k Claude` to select client-specific classes. Run them all to
 |---|---|
 | `test_redaction.py` | Secret formats that must be masked, ordinary code that must stay unchanged, paths, control characters |
 | `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models, layout of the price list |
-| `test_export.py` | What ends up in a log: prompts, several sessions, `current`, re-runs, dry run, a read-only `.git` |
+| `test_export.py` | What ends up in a log: prompts but no tool calls, several sessions, `current`, re-runs, dry run, a read-only `.git` |
 | `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
-| `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, usage, subagents and recorded diffs |
+| `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, plans and open questions, usage, subagents and recorded diffs |
 | `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
 | `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
 | `test_skill.py` | The commands in the skill file: script path, options, permission rule, no automatic start, unsupported clients |

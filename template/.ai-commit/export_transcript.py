@@ -5,8 +5,8 @@ and prepare the commit message. Never commits.
 What it does:
   1. Finds unexported sessions for the requested client in this repository.
   2. Drops the turns that invoked this skill itself.
-  3. Masks secrets, then renders Markdown: prompts, replies and the user's
-     decisions in full, tool calls collapsed; adds metadata, tokens and cost.
+  3. Masks secrets, then renders Markdown: prompts, replies, plans, questions and
+     the user's decisions, without tool calls; adds metadata, tokens and cost.
   4. Writes doc/ai-log/<date>-<slug>.md and stages it (git add).
   5. Stores the commit message (placeholder or proposal, plus trailers) for the
      Git hooks in .githooks/, which insert it on the next `git commit`.
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import html
 import json
 import os
 import re
@@ -362,18 +361,6 @@ def truncate(text: str) -> str:
     return out
 
 
-LANG_BY_EXT = {
-    ".py": "python", ".kt": "kotlin", ".kts": "kotlin", ".java": "java", ".js": "javascript",
-    ".ts": "typescript", ".tsx": "tsx", ".rb": "ruby", ".go": "go", ".rs": "rust", ".sh": "bash",
-    ".md": "markdown", ".json": "json", ".yml": "yaml", ".yaml": "yaml", ".toml": "toml",
-    ".html": "html", ".css": "css", ".sql": "sql", ".xml": "xml", ".gradle": "groovy",
-}
-
-
-def lang_for(path: str) -> str:
-    return LANG_BY_EXT.get(Path(path).suffix.lower(), "")
-
-
 def tool_summary(inp: dict, summary: str = "") -> str:
     """One line. `summary` is what the client's reader suggests."""
     for val in (summary, *(inp.get(key) for key in (
@@ -383,38 +370,6 @@ def tool_summary(inp: dict, summary: str = "") -> str:
             s = val.strip().splitlines()[0]
             return s if len(s) <= MAX_SUMMARY_CHARS else s[:MAX_SUMMARY_CHARS] + "…"
     return ""
-
-
-def changes_diff(changes: dict) -> str:
-    """The file changes of one apply_patch call as a single diff."""
-    out = []
-    for path, change in changes.items():
-        change = change if isinstance(change, dict) else {}
-        body = str(change.get("unified_diff") or change.get("content") or "")
-        mark = {"add": "+", "delete": "-"}.get(change.get("type"), "")
-        out += [f"--- {'/dev/null' if mark == '+' else path}",
-                f"+++ {'/dev/null' if mark == '-' else change.get('move_path') or path}"]
-        out += [mark + line for line in body.splitlines()]
-    return "\n".join(out)
-
-
-def render_tool_input(name: str, inp: dict) -> str:
-    if name in ("Bash", "exec_command") and isinstance(inp.get("cmd", inp.get("command")), str):
-        return fence(truncate(inp.get("cmd", inp.get("command"))), "bash")
-    if name == "apply_patch" and isinstance(inp.get("changes"), dict):
-        return fence(truncate(changes_diff(inp["changes"])), "diff")
-    if isinstance(inp.get("input"), str) and len(inp) == 1:  # free text instead of JSON arguments
-        return fence(truncate(inp["input"]), {"apply_patch": "diff", "exec": "javascript"}.get(name, ""))
-    if name == "Edit" and "old_string" in inp:
-        path = inp.get("file_path", "")
-        diff = [f"--- {path}", f"+++ {path}"]
-        diff += ["-" + l for l in str(inp["old_string"]).splitlines()]
-        diff += ["+" + l for l in str(inp.get("new_string", "")).splitlines()]
-        return fence(truncate("\n".join(diff)), "diff")
-    if name == "Write" and "content" in inp:
-        path = inp.get("file_path", "")
-        return f"`{path}`\n\n" + fence(truncate(str(inp["content"])), lang_for(path))
-    return fence(truncate(json.dumps(inp, indent=2, ensure_ascii=False)), "json")
 
 
 def tool_result_text(block: dict) -> str:
@@ -474,39 +429,27 @@ def render_conversation(entries: list[dict], client: str) -> tuple[str, Counter]
             out.append(f"### 🧑 User · {time} · ⏹️ interrupted {assistant}")
         elif k == "declined":
             decisions["tool_calls_rejected"] += 1
-            out.append(f"### 🧑 User · {time} · rejected a tool call")
+            call = next((f"`{b.get('name')}` {tool_summary(b.get('input') or {}, b.get('summary', ''))}".rstrip()
+                         for b in blocks(content_of(e)) if b.get("type") == "tool_use"), "a tool call")
+            out.append(f"### 🧑 User · {time} · rejected {call}")
         if k != "assistant":
             speaker = speaker if k in ("", "tool_result", "usage", "edit", "compact", "unknown") else "user"
             continue
         for b in blocks(content_of(e)):
-            bt = b.get("type")
-            text = (b.get(bt) or "").strip() if bt in ("text", "thinking") else ""
-            if not text and bt != "tool_use":
-                continue
-            if speaker != "assistant":
-                out.append(f"### 🤖 {assistant} · {time}")
-                speaker = "assistant"
-            if bt == "text":
+            # Thinking and tool calls are left out, except for what a call told the user and the user's decision on it.
+            is_call = b.get("type") == "tool_use"
+            res, detail = results.get(b.get("id"), ({}, None)) if is_call else ({}, None)
+            text = module.spoken(b, res, detail) if is_call else b.get("text") if b.get("type") == "text" else ""
+            text = (text or "").strip()
+            if text:
+                if speaker != "assistant":
+                    out.append(f"### 🤖 {assistant} · {time}")
+                    speaker = "assistant"
                 out.append(text)
-            elif bt == "thinking":
-                out.append("<details><summary>💭 Thinking</summary>\n\n" + text + "\n\n</details>")
-            else:
+            if res:
                 name, inp = b.get("name", "tool"), b.get("input") or {}
-                res, detail = results.get(b.get("id"), ({}, None))
-                res_text = tool_result_text(res).strip()
-                summary = tool_summary(inp, b.get("summary", ""))
-                head = f"🔧 <b>{html.escape(name)}</b>" + \
-                       (f" <code>{html.escape(summary)}</code>" if summary else "") + \
-                       (" ⚠️" if res.get("is_error") else "")
-                body = [render_tool_input(name, inp)]
-                if res:
-                    body.append("**Result:**\n\n" + (fence(truncate(res_text)) if res_text else "*(empty)*"))
-                out.append(f"<details><summary>{head}</summary>\n\n" + "\n\n".join(body) + "\n\n</details>")
-                if not res:
-                    continue
-                if name == "ExitPlanMode" and inp.get("plan"):
-                    out.append("**📋 Proposed plan**\n\n" + str(inp["plan"]).strip())
-                decision, heading, visible = module.decision(name, inp, res_text, res, detail, summary)
+                decision, heading, visible = module.decision(name, inp, tool_result_text(res).strip(), res, detail,
+                                                             tool_summary(inp, b.get("summary", "")))
                 if decision:
                     decisions[decision] += 1
                     out.append(f"### 🧑 User · {heading}" + (f"\n\n{visible}" if visible else ""))

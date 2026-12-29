@@ -24,24 +24,25 @@ class ConversationTests:
         self.assertIn("Wrote and staged doc/ai-log/2030-01-01-1000-test-work.md", out)
         self.assertIn("A  doc/ai-log/2030-01-01-1000-test-work.md", self.repo.git("status", "--short"))
 
-    def test_long_output_is_cut_off(self):
-        self.repo.export(self.repo.session("a").user("Go").tool("Bash", {"command": "seq 100"}, "\n".join(map(str, range(100)))))
-        self.assertIn("\n59\n… [truncated: 100 lines / 289 chars in total]", self.repo.log())
-
-class RedactionInLogTests:
-    def test_secrets_are_masked_before_output_is_cut_off(self):
-        """A key that starts before line 60 and ends after it used to be published in part."""
-        key = "\n".join(["-----BEGIN RSA PRIVATE KEY-----", *(f"MIIKEYLINE{i}" for i in range(20)), "-----END RSA PRIVATE KEY-----"])
-        output = "\n".join(f"line {i}" for i in range(50)) + "\n" + key
-        s = self.repo.session("a").user(f"password: {SECRET}").tool("Bash", {"command": "cat key"}, output)
-        s.tool("Send", {"apiKey": SECRET, "body": f'{{"password": "{SECRET}"}}'}, "done")
-        s.assistant("After the key")
+    def test_tool_calls_are_counted_but_not_shown(self):
+        s = self.repo.session("a").user("Go").assistant("I'll look").tool("Bash", {"command": "TOOL INPUT"}, "TOOL RESULT")
+        s.write("a.txt", "FILE CONTENT\n").assistant("Done")
         self.repo.export(s)
         log = self.repo.log()
-        self.assertIn("line 49", log)
-        self.assertNotIn("KEYLINE", log)
-        self.assertIn("After the key", log)  # a key without its end must not swallow the rest of the log
-        self.assertNotIn(SECRET, log)
+        self.assertIn("I'll look\n\nDone", log)
+        self.assertIn("\ntool_calls: 2\n", log)
+        self.assertIn("| Tool calls | Bash × 1, ", log)
+        for text in ("TOOL INPUT", "TOOL RESULT", "FILE CONTENT", "<details>"):
+            self.assertNotIn(text, log)
+
+
+class RedactionInLogTests:
+    def test_secrets_are_masked(self):
+        key = f"-----BEGIN RSA PRIVATE KEY-----\n{SECRET}"
+        s = self.repo.session("a").user(f"password: {SECRET}").assistant(f"The key starts with\n{key}").assistant("After the key")
+        self.repo.export(s)
+        self.assertIn("After the key", self.repo.log())  # a key without its end must not swallow the rest of the log
+        self.assertNotIn(SECRET, self.repo.log())
 
     def test_own_strings_from_redact_txt(self):
         folder = self.repo.path / ".git/ai-log"

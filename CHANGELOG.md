@@ -2,6 +2,12 @@
 
 Copier updates projects to the latest version listed here. Steps you have to do yourself are marked with **To do**.
 
+## 0.2.0 – 2026-12-29
+
+- `ai-commit`: the logs contain only the conversation. Tool calls, their results and thinking are left out, which makes the logs much shorter.
+  The number of calls per tool is still in the summary. Logs you already committed stay as they are
+- `ai-commit`: questions that were not answered, plans without a decision and the names of tool calls rejected in Codex are now part of the conversation
+
 ## 0.1.0 – 2026-12-29
 
 First version as `text-first-starter`. Before, this repo contained only the skill `ai-commit`.

@@ -47,6 +47,65 @@ class ClaudeConversationTest(RepoTestCase):
         self.assertIn("decisions:\n  answers: 1\n  plans_approved: 1\n  plans_rejected: 1\n"
                       "  tool_calls_rejected: 1\n  interruptions: 1\n", log)
 
+    def test_long_output_is_cut_off(self):
+        output = "\n".join(map(str, range(100)))
+        self.repo.export(self.repo.session("a").user("Go").user("<bash-input>seq 100</bash-input>").user(f"<bash-stdout>{output}</bash-stdout>"))
+        self.assertIn("\n59\n… [truncated: 100 lines / 289 chars in total]", self.repo.log())
+
+    def test_secrets_are_masked_before_output_is_cut_off(self):
+        """A key that starts before line 60 and ends after it used to be published in part."""
+        key = "\n".join(["-----BEGIN RSA PRIVATE KEY-----", *(f"MIIKEYLINE{i}" for i in range(20)), "-----END RSA PRIVATE KEY-----"])
+        output = "\n".join(f"line {i}" for i in range(50)) + "\n" + key
+        s = self.repo.session("a").user("Go").user("<bash-input>cat key</bash-input>").user(f"<bash-stdout>{output}</bash-stdout>")
+        self.repo.export(s.claude("After the key"))
+        log = self.repo.log()
+        self.assertIn("line 49", log)
+        self.assertNotIn("KEYLINE", log)
+        self.assertIn("After the key", log)
+
+    def test_secrets_in_rejected_calls_are_masked_before_they_are_shortened(self):
+        command = "x" * 70 + " MY_TOKEN=hunter2secret" + "y" * 50
+        self.repo.export(self.repo.session("a").user("Go").tool("Bash", {"command": command}, REJECTED + "no", error=True))
+        self.assertIn("rejected `Bash` xxx", self.repo.log())
+        self.assertNotIn("hunter", self.repo.log())
+
+    def test_thinking_is_left_out(self):
+        s = self.repo.session("a").user("Go").claude([{"type": "thinking", "thinking": "THOUGHTS"}, {"type": "text", "text": "Reply"}])
+        self.repo.export(s.claude([{"type": "thinking", "thinking": "MORE THOUGHTS"}]))
+        self.assertIn("Reply", self.repo.log())
+        self.assertNotIn("THOUGHTS", self.repo.log())
+
+    def test_plans_are_kept_wherever_they_are_recorded(self):
+        s = self.repo.session("a").user("Go")
+        s.tool("ExitPlanMode", {}, "User has approved your plan.", {"plan": "1. From the result"})
+        s.tool("ExitPlanMode", {}, REJECTED + "simpler please", error=True)
+        s.claude([{"type": "tool_use", "id": "open", "name": "ExitPlanMode", "input": {"plan": "1. Never answered"}}])
+        self.repo.export(s)
+        log = self.repo.log()
+        self.assertIn("**📋 Proposed plan**\n\n1. From the result\n\n### 🧑 User · approved the plan", log)
+        self.assertRegex(log, r"\*\*📋 Proposed plan\*\*\n\n\*.*not recorded.*\*\n\n### 🧑 User · rejected the plan\n\nsimpler please")
+        self.assertIn("**📋 Proposed plan**\n\n1. Never answered", log)
+
+    def test_questions_without_an_answer_are_kept(self):
+        def ask(text):
+            return {"questions": [{"question": text, "options": [{"label": "SQLite"}, {"label": "Postgres"}]}]}
+        s = self.repo.session("a").user("Go").tool("AskUserQuestion", ask("Which DB?"), REJECTED + "you decide", error=True)
+        s.claude([{"type": "tool_use", "id": "open", "name": "AskUserQuestion", "input": ask("Which cache?")}])
+        self.repo.export(s)
+        log = self.repo.log()
+        self.assertIn("**Which DB?**\n\n- Options: SQLite · Postgres\n- Answer: **(no answer)**\n\n"
+                      "### 🧑 User · rejected `AskUserQuestion`\n\nyou decide", log)
+        self.assertIn("**Which cache?**\n\n- Options: SQLite · Postgres\n- Answer: **(no answer)**", log)
+
+    def test_invalid_calls_never_reached_the_user(self):
+        error = "<tool_use_error>InputValidationError: ...</tool_use_error>"
+        s = self.repo.session("a").user("Go").tool("AskUserQuestion", {"questions": "INVALID"}, error, error=True)
+        s.tool("ExitPlanMode", {"plan": "INVALID"}, error, error=True).claude("Done")
+        self.repo.export(s)
+        self.assertIn("Done", self.repo.log())
+        self.assertNotIn("INVALID", self.repo.log())
+        self.assertNotIn("Proposed plan", self.repo.log())
+
     def test_metadata_and_cost(self):
         self.repo.export(self.repo.session("a").user("Go").claude("ok").claude("done"))
         log = self.repo.log()

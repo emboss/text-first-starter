@@ -32,6 +32,8 @@ For `ai-commit`:
 - **Clean before rendering.** Transcript entries go through `Cleaner.entry()` before anything is shortened.
   Truncating first can cut a secret in half so that no pattern matches it anymore. This was a real leak.
 - **Never drop conversation silently.** Whatever is left out, shortened or not measurable is stated in the log, the script output or the docs.
+- **Conversation only.** Tool calls, their results and thinking are left out on purpose. But plans, questions and the user's decisions
+  are recorded as tool calls too, and have to stay: see `spoken()` and `decision()` of the clients.
 - **Don't guess numbers.** A model without a price is named, not estimated. Human edits that can't be measured are `unspecified`.
 - **Hooks must not get in the way.** They act only if the prepared log is newly added in this very commit.
   An error in a hook prints a warning and lets the commit through. The only intended refusal is a missing subject line.

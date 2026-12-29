@@ -290,6 +290,21 @@ REJECTED_RE = re.compile(r"^(?:The user doesn't want to (?:proceed|take)|Permiss
                          r"(?=.*[Tt]he user said:)|The agent proposed a plan that was rejected)", re.S)
 
 
+def spoken(block: dict, result: dict, detail) -> str:
+    """What a tool call told the user: a plan, or questions without a recorded answer (the others are decisions)."""
+    name, inp = block.get("name"), block.get("input") or {}
+    if "<tool_use_error>" in str(result.get("content")):
+        return ""  # an invalid call, never shown to the user
+    if name == "ExitPlanMode":
+        # The input can be empty, because the plan is in a file. An approval still repeats it in the result.
+        plan = inp.get("plan") or (detail.get("plan") if isinstance(detail, dict) else "")
+        return "**📋 Proposed plan**\n\n" + (str(plan).strip() if plan else "*(Its text is not recorded in the transcript.)*")
+    if name == "AskUserQuestion" and (not result or result.get("is_error")):
+        return answers_text([{"question": q.get("question", ""), "options": [o.get("label", "") for o in blocks(q.get("options"))]}
+                             for q in blocks(inp.get("questions"))])
+    return ""
+
+
 def decision(name: str, inp: dict, text: str, result: dict, detail, summary: str) -> tuple[str, str, str]:
     """A tool call the user decided on -> (type, heading, visible Markdown).
     The type is "" if the user had no say in it."""

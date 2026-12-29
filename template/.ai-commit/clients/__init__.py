@@ -17,12 +17,14 @@
   usage(entries)                            -> {response id: token counts and model}
   price(usage, rates)                       -> {category: USD per million tokens x tokens}, None if unknown
   edit_tracker(entries, root)               -> function(entry, files) that updates the AI's last file versions
+  spoken(block, result, detail)             -> Markdown: what a tool call told the user, i.e. a plan or a question that has
+      no recorded answer, otherwise "". Tool calls are not part of the log, so anything else in them is lost.
   decision(name, inp, text, result, detail, summary)
                                             -> (type, heading, visible Markdown) of a tool call the user decided on
 
 An entry has a uuid, a timestamp, a type ("user" or "assistant"), message.content in blocks, and optionally
 effort, model and version. Its kind is one of: prompt, command, shell, output (of those two), answer,
-interrupt, declined, compact, tool_result, assistant, usage, edit, or "" for anything else.
+interrupt, declined (with the block of the rejected call), compact, tool_result, assistant, usage, edit, or "" for anything else.
 `skill` marks turns that run this skill, `synthetic` replies that did not come from the model, and `unknown`
 lists the names from unknown(). Never skip something unknown without listing it there. Entries hold complete content: nothing may be cut off
 before Cleaner.entry() has masked the secrets. Whatever a reader leaves out goes into `notes`.

@@ -207,6 +207,17 @@ def sync_answers(inp, output):
              "answer": obj(a).get("answers", a)} for id_, a in answers.items()]
 
 
+def asked_questions(inp):
+    """The questions of request_user_input and request_user_input_async, which name the fields differently."""
+    return [{"question": string(q.get("question")) or string(q.get("title")) or string(q.get("id")),
+             "options": [o.get("label", "") if isinstance(o, dict) else o for o in q.get("options") or []]}
+            for q in map(obj, inp.get("questions") or [])]
+
+
+def spoken(block, result, detail):
+    return answers_text(block.get("open") or [])
+
+
 def decision(name, inp, text, result, detail, summary):
     if result.get("answers"):
         return "answers", "answered Codex's question", answers_text(result["answers"])
@@ -257,7 +268,7 @@ def arguments(value):
 
 
 def tool(call_id, name, inp):
-    # Both the summary and body must go through redaction in the same representation.
+    # The summary of a rejected call is published. Secrets that span lines are only recognized in the readable form.
     if name == "exec" and isinstance(inp.get("input"), str):
         inp = {"input": readable(inp["input"])}
     return {"type": "tool_use", "name": name, "id": call_id, "input": inp, "summary": summary(name, inp)}
@@ -425,7 +436,7 @@ def read(path: Path, paths: dict, notes: list[str]):
     has_compaction = any(r["type"] == "compacted" for r in records)
     model, effort, cwd = "", "", meta.get("cwd")
     entries, seen, calls_made = [], set(), {}
-    in_skill, asked = False, {}  # question -> (its options, asked by this skill?)
+    in_skill, asked = False, {}  # question -> (its options, asked by this skill?, the open questions of that call)
     boundary = meta.get("subagent_history_start_ordinal")
     if boundary is None:
         boundary = meta.get("forked_from_ordinal_exclusive")
@@ -512,10 +523,11 @@ def read(path: Path, paths: dict, notes: list[str]):
                 continue
             answers = async_answers(text) if role == "user" else None
             if answers:
-                known = [asked.get(a["question"], ([], False)) for a in answers]
-                for a, (options, _) in zip(answers, known):
+                known = [asked.get(a["question"], ([], False, [])) for a in answers]
+                for a, (options, _, still_open) in zip(answers, known):
                     a["options"] = options
-                in_skill = all(by_skill for _, by_skill in known)
+                    still_open[:] = [q for q in still_open if q["question"] != a["question"]]
+                in_skill = all(by_skill for _, by_skill, _ in known)
                 emit("answer", [{"type": "answers", "answers": answers}], skill=in_skill)
                 continue
             if role == "user":
@@ -530,11 +542,12 @@ def read(path: Path, paths: dict, notes: list[str]):
             seen.add(call_id)
             name = string(p.get("name")) or t
             inp = arguments(p.get("arguments", p.get("input", p.get("action", {}))))
-            calls_made[call_id] = name, inp
+            block = calls_made[call_id] = tool(call_id, name, inp)
+            if name in ("request_user_input", "request_user_input_async"):
+                block["open"] = asked_questions(inp)  # until an answer turns up
             if name == "request_user_input_async":
-                for q in map(obj, inp.get("questions") or []):
-                    asked[string(q.get("title"))] = q.get("options") or [], in_skill
-            block = tool(call_id, name, inp)
+                for q in block["open"]:
+                    asked[q["question"]] = q["options"], in_skill, block["open"]
             if t in ("local_shell_call", "web_search_call"):
                 block["no_result"] = True  # none is recorded for these
             emit("assistant", [block])
@@ -548,35 +561,42 @@ def read(path: Path, paths: dict, notes: list[str]):
                 continue
             output = p.get("output", p.get("content", ""))
             block = result(call_id, output, p.get("status") in ("failed", "declined"))
-            name, inp = calls_made.get(call_id, ("", {}))
-            if name == "request_user_input":
-                answers = sync_answers(inp, output)
+            call = calls_made.get(call_id, {})
+            if call.get("name") == "request_user_input":
+                answers = sync_answers(call["input"], output)
                 if answers:
                     block["answers"] = answers
+                    answered = {a.get("question") for a in answers}
+                    call["open"] = [q for q in call["open"] if q["question"] not in answered] if None not in answered else []
+                elif "answers" not in arguments(output):
+                    notes.append("A Codex question has no readable answer.")
             emit("tool_result", [block])
             if p.get("status") == "declined" and call_id not in declined:
-                emit("declined")
+                emit("declined", [call] if call else [])
         elif t in ("patch_apply_end", "FileChange"):
             status, changes = string(p.get("status")).lower(), obj(p.get("changes"))
+            call = calls_made.get(call_id) or tool(call_id, "apply_patch", {"changes": changes})
             if call_id not in calls:
-                emit("assistant", [tool(call_id, "apply_patch", {"changes": changes})])
+                emit("assistant", [call])
             if call_id not in outputs:
                 emit("tool_result", [result(call_id, p.get("stdout") or p.get("stderr") or status,
                                             status in ("failed", "declined"))])
             if status == "declined":
-                emit("declined")
+                emit("declined", [call])
             elif p.get("success") is True or (status == "completed" and p.get("success") is not False):
                 emit("edit", changes=changes, cwd=string(p.get("environment_cwd")) or cwd)
         elif t in ("CommandExecution", "McpToolCall", "DynamicToolCall", "WebSearch", "CollabAgentToolCall"):
-            if call_id not in calls:
-                name = string(p.get("tool")) or t
+            call = calls_made.get(call_id)
+            if not call:
                 inp = p.get("arguments", {"command": p.get("command", p.get("query", ""))})
-                emit("assistant", [tool(call_id, name, arguments(inp))])
+                call = tool(call_id, string(p.get("tool")) or t, arguments(inp))
+            if call_id not in calls:
+                emit("assistant", [call])
             if call_id not in outputs:
                 output = p.get("aggregated_output", p.get("result", p.get("output", "")))
                 emit("tool_result", [result(call_id, output, p.get("status") in ("failed", "declined"))])
             if p.get("status") == "declined":
-                emit("declined")
+                emit("declined", [call])
         elif t == "Plan":
             emit("assistant", message_blocks(p.get("text")))
         elif t == "turn_aborted" and p.get("reason") in ("interrupted", "user_interrupt"):
