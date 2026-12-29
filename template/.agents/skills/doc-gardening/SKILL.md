@@ -11,8 +11,9 @@ Outdated documentation is worse than none: people doubt it, but AI takes it as t
 
 If the user named files or a topic, check those. Otherwise check `AGENTS.md`, `CLAUDE.md`, `README.md` and everything in `doc/`.
 
-**Leave `doc/ai-log/` and `doc/research/` alone.** The logs are records of past conversations, and research is collected material that doesn't have to be correct.
-Neither is documentation. Don't read them for this task, and don't use them as evidence, unless the user names a specific file.
+**Leave `doc/ai-log/`, `doc/plans/` and `doc/research/` alone.** The logs and plans are records of past conversations and changes,
+and research is collected material that doesn't have to be correct. None of it is documentation.
+Don't read these files for this task, and don't use them as evidence, unless the user names a specific file.
 Only the `README.md` in each folder is documentation.
 If another document or `AGENTS.md` links to a file in them, list that as a finding: agents follow links and take the content as binding.
 
@@ -24,7 +25,7 @@ Check every statement that can be verified, and look at the code to do so. Don't
 - Diagrams: do they show the current structure?
 - Rules in `AGENTS.md`: does the code follow them?
 - Documents compared with each other: do they agree?
-- Plans and discussions: were they carried out, or replaced by a later decision?
+- Discussions, and plans outside `doc/plans/`: were they carried out, or replaced by a later decision?
 - Is anything important missing, e.g. a new module or endpoint that similar ones are documented for?
 
 ## 3. List the findings
@@ -40,7 +41,7 @@ Name the kind of problem: **outdated**, **contradictory**, **superseded** or **m
 **The documentation isn't always what's wrong.** If a contract, a design or a rule disagrees with the code, the code may be the mistake.
 Show both sides and ask which one is right.
 
-For superseded discussions and plans, propose one of these: delete them, because Git keeps the history; shorten them to the decision and its reason;
+For superseded discussions, and plans outside `doc/plans/`, propose one of these: delete them, because Git keeps the history; shorten them to the decision and its reason;
 or keep them with a note about what replaced them. Point out reasons that are written down nowhere else, so that they don't get lost.
 
 If everything is up to date, say so and stop.

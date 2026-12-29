@@ -51,7 +51,41 @@ This activates the hooks in `.githooks/`. They only act on a commit that adds a 
 | `commit-msg` | Refuses the commit while the subject line is missing |
 | `post-commit` | Marks the conversation as committed |
 
-Git uses only one hooks directory, so hooks in `.git/hooks/` no longer run after this.
+Git uses only one hooks directory, so hooks in `.git/hooks/` or of tools such as Husky no longer run after this.
+
+### If you already use Git hooks
+
+Don't set `core.hooksPath`. Let Git run ours in addition to yours, in one of two ways. The export warns if one of the four is missing.
+
+**With Git 2.54 or later,** add them to the Git configuration, once per clone. Your own hooks stay as they are:
+
+```bash
+for h in pre-commit prepare-commit-msg commit-msg post-commit; do
+  git config hook.ai-commit-$h.event $h
+  git config hook.ai-commit-$h.command .githooks/$h
+done
+```
+
+**With any version of Git,** call them from your hooks:
+
+1. For each of the four hooks you already have, add this line to it, with the matching name. Put it near the top, because generated hooks often end with `exec`:
+
+   ```sh
+   [ ! -x .githooks/pre-commit ] || .githooks/pre-commit "$@" || exit 1
+   ```
+
+   This is for shell scripts. With Husky, the files are in `.husky/`; create the ones you don't have. That is all, step 2 is not needed.
+   A tool that generates its hooks may remove the line when you install it again.
+
+2. Link the others. For hooks you already have, `ln` reports that the file exists and leaves it alone:
+
+   ```bash
+   for h in pre-commit prepare-commit-msg commit-msg post-commit; do
+     ln -s ../../.githooks/$h .git/hooks/$h
+   done
+   ```
+
+### Local settings
 
 Optional local files, never committed:
 

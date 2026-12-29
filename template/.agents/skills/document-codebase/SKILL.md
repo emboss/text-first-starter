@@ -18,7 +18,7 @@ In a small project, cover everything. In a large one, suggest `AGENTS.md` plus t
 ## 2. Find out how it works
 
 - Read existing documentation first: `README.md`, `AGENTS.md`, `CLAUDE.md`, `doc/` or `docs/`, contribution guides, decision records. Check it against the code; it may be outdated.
-  Skip the files in `doc/research/` and `doc/ai-log/`, except each folder's `README.md`: they are collected material and past conversations, not documentation. Use one only if the user names it.
+  Skip the files in `doc/research/`, `doc/plans/` and `doc/ai-log/`, except each folder's `README.md`: they are collected material, past plans and past conversations, not documentation. Use one only if the user names it.
 - Read build files, configuration, CI and entry points, then the main modules and some tests. Follow one or two typical requests or tasks through the code.
 - Note the conventions the code follows consistently, and where it contradicts itself.
 - Look at the Git history of anything surprising. Commit messages sometimes state the reason.
@@ -48,7 +48,8 @@ Before writing anything, list each file, whether it is new or extended, and what
 - **`AGENTS.md`**: the entry point for AI agents, loaded with every task, so keep it short. It contains only:
   - rules people don't need, e.g. what requires permission, checks before finishing, generated code, commands that hang
   - pointers that say when to read a document, e.g. "Before you add or change an endpoint: `doc/api-endpoints.md`"
-  - if `doc/research/` or `doc/ai-log/` exists: the rule to ignore the files in it unless the user adds one to the context, and that they are not binding
+  - if `doc/plans/` exists: the rule to save every approved plan there before the implementation starts, named as its `README.md` says
+  - if `doc/research/`, `doc/plans/` or `doc/ai-log/` exists: the rule to ignore the files in it unless the user adds one to the context, and that they are not binding
 - **`README.md`**: the entry point for people. Propose changes only if it is missing something essential or repeats what is now in `doc/`.
 
 Write everything down once and link to it. If `doc/README.md` exists, follow it, and if files have comments to fill in, use them.

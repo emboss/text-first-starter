@@ -9,12 +9,11 @@ First version as `text-first-starter`. Before, this repo contained only the skil
 - Starter files: `README.md` for people, `AGENTS.md` for AI agents, `doc/development.md` for both, and `doc/README.md`, which explains what goes where
 - `doc/research/`: a place for links, PDFs, inspiration and loose thoughts that are not binding. A rule in `AGENTS.md` tells agents to ignore it,
   and the logs in `doc/ai-log/`, unless you add a file to the context. `document-codebase` and `doc-gardening` skip both folders
+- `doc/plans/`: a place for approved plans. A rule in `AGENTS.md` tells agents to save each plan there before they start with the implementation,
+  as `YYYY-MM-DD-short-description.md`. Old plans are ignored in the same way as research and logs
 - Copier can create projects, add the files to existing ones and update them
 - `ai-commit`: one skill file for all clients instead of one each for Claude Code and Codex. In GitHub Copilot, it says that it isn't supported and stops
+- `ai-commit` works together with Git hooks you already have. The [log guide](template/doc/ai-log/README.md#if-you-already-use-git-hooks) explains how,
+  and the export names the hooks that are not active
 - New skill `document-codebase`: writes `AGENTS.md` and documentation for existing code
 - New skill `doc-gardening`: finds documentation that no longer matches the code
-
-**To do** if you copied `ai-commit` into a project before: delete `.claude/skills/ai-commit/`, then add the skill again as described in the
-[README](README.md#existing-project). Logs and local state are kept.
-
-**To do** if you already have an `AGENTS.md`: copy the rule about `doc/research/` and `doc/ai-log/` from [the template](template/AGENTS.md).

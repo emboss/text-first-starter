@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 TEMPLATE = PROJECT / "template"
-STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md", "doc/development.md", "doc/research/README.md")
+STARTER_FILES = ("AGENTS.md", "README.md", "doc/README.md", "doc/development.md", "doc/plans/README.md", "doc/research/README.md")
 SKILL = ".agents/skills/ai-commit/SKILL.md"
 
 
@@ -89,7 +89,7 @@ class CopierTest(unittest.TestCase):
             self.assertEqual(self.read(name), text, name)
         self.assertEqual(self.read(".git/hooks/pre-commit"), "own hook\n")
         self.assertEqual(self.read(".claude/skills/ai-commit/SKILL.md"), self.read(SKILL))
-        for hint in ("@AGENTS.md", "doc/research/", "linguist-generated=true", "Husky"):
+        for hint in ("@AGENTS.md", "doc/plans/", "doc/research/", "linguist-generated=true", "Husky"):
             self.assertIn(hint, out)
 
     def commit_without_hooks(self):
@@ -135,12 +135,14 @@ class CopierTest(unittest.TestCase):
         self.installed()
         (self.project / "doc/README.md").unlink()
         self.write("doc/research/links.md", "Own links\n")
+        self.write("doc/plans/2026-01-31-own.md", "Own plan\n")
         self.commit(self.project)
         for name in (*STARTER_FILES, ".gitattributes", SKILL, ".ai-commit/pricing.json"):
             self.write(f"template/{name}", "New upstream version\n", self.upstream)
         self.write("template/.ai-commit/new.py", "New file\n", self.upstream)
         self.release("v1.1.0")
         attributes, readme, research = self.read(".gitattributes"), self.read("README.md"), self.read("doc/research/README.md")
+        plans = self.read("doc/plans/README.md")
         self.assertIn("CHANGELOG.md", self.update())
         for name in (SKILL, ".ai-commit/pricing.json"):
             self.assertEqual(self.read(name), "New upstream version\n", name)
@@ -148,6 +150,7 @@ class CopierTest(unittest.TestCase):
         self.assertEqual((self.read("AGENTS.md"), self.read("README.md"), self.read(".gitattributes")),
                          ("Own rules\n", readme, attributes))
         self.assertEqual((self.read("doc/research/README.md"), self.read("doc/research/links.md")), (research, "Own links\n"))
+        self.assertEqual((self.read("doc/plans/README.md"), self.read("doc/plans/2026-01-31-own.md")), (plans, "Own plan\n"))
         self.assertFalse((self.project / "doc/README.md").exists(), "deleted starter files don't come back")
         self.assertIn("v1.1.0", self.read(".copier-answers.yml"))
 

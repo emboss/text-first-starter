@@ -22,8 +22,11 @@ Add your own pointers. Say when to read a document, and what it decides:
 ## Rules
 
 - When you change behavior, update the documents that describe it in the same change.
-- Ignore the files in `doc/research/` (collected material) and `doc/ai-log/` (past AI conversations), except each folder's `README.md`:
-  don't read, search or cite them unless the user adds a specific file to the context or names it.
+- When the user approves a plan, e.g. in plan mode, save it before you change anything else: complete and unchanged,
+  as `doc/plans/YYYY-MM-DD-short-description.md` with today's date and a description in kebab case.
+  Skip this if the plan already is a file in that folder. Never overwrite another plan.
+- Ignore the files in `doc/research/` (collected material), `doc/plans/` (plans of past changes) and `doc/ai-log/` (past AI conversations),
+  except each folder's `README.md`: don't read, search or cite them unless the user adds a specific file to the context or names it.
   Even then they are not binding and may be outdated or wrong. The other documents take precedence.
 
 <!--

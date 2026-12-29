@@ -150,6 +150,75 @@ Human-Edits: unspecified (measured: no staged file to compare with AI edits)""")
         self.assertRegex(second, r"^\w+ Initial commit$")
 
 
+class ExistingHooksTest(RepoTestCase):
+    """The ways to combine our hooks with others, from doc/ai-log/README.md."""
+
+    HOOKS = ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit")
+
+    def setUp(self):
+        self.repo = self.make_repo(hooks=False)
+        self.session = self.repo.session("a").user("Go").write("a.txt", "from AI\n")
+        self.repo.write("a.txt", "changed by hand\n")
+
+    def link(self, *names):
+        for name in names:
+            (self.repo.path / ".git/hooks").mkdir(exist_ok=True)
+            (self.repo.path / ".git/hooks" / name).symlink_to(f"../../.githooks/{name}")
+
+    def assert_both_run(self, *own):
+        self.assertNotIn("WARNING", self.repo.export(self.session))
+        self.repo.git("add", "-A")
+        refused = self.repo.commit(check=False)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("subject line is still missing", refused.stderr)
+        r = self.repo.commit(subject="My commit")
+        for name in own:
+            self.assertIn(f"own {name}", r.stderr)
+        self.assertIn("minor", self.repo.trailer("Human-Edits")[0])
+        self.assertIsNone(self.repo.state()["pending"])
+
+    def test_own_hooks_call_ours_and_the_others_are_linked(self):
+        self.repo.own_hook("pre-commit", call="pre-commit")
+        self.repo.own_hook("commit-msg", call="commit-msg")
+        self.link("prepare-commit-msg", "post-commit")
+        self.assert_both_run("pre-commit", "commit-msg")
+
+    def test_husky(self):
+        """Git runs a generated file in .husky/_, which runs the user's hook in .husky."""
+        for name in self.HOOKS:
+            self.repo.own_hook(name, folder=".husky", call=name)
+            wrapper = self.repo.path / ".husky/_" / name
+            wrapper.parent.mkdir(exist_ok=True)
+            wrapper.write_text('#!/bin/sh\nsh -e "$(dirname "$(dirname "$0")")/$(basename "$0")" "$@"\n', encoding="utf-8")
+            wrapper.chmod(0o755)
+        self.repo.git("config", "core.hooksPath", ".husky/_")
+        self.assert_both_run(*self.HOOKS)
+
+    def configure(self):
+        for name in self.HOOKS:
+            self.repo.git("config", f"hook.ai-commit-{name}.event", name)
+            self.repo.git("config", f"hook.ai-commit-{name}.command", f".githooks/{name}")
+
+    def test_hooks_in_the_git_config(self):
+        self.repo.own_hook("pre-commit")
+        self.configure()
+        if not self.repo.git("hook", "list", "post-commit", check=False):  # before Git 2.54
+            self.assertIn("not active: pre-commit, prepare-commit-msg, commit-msg, post-commit.", self.repo.export(self.session))
+            self.skipTest("this version of Git ignores hooks in the config")
+        self.repo.git("config", "hook.ai-commit-post-commit.enabled", "false")
+        self.assertIn("not active: post-commit.", self.repo.export(self.session))
+        self.repo.git("config", "hook.ai-commit-post-commit.enabled", "true")
+        self.assert_both_run("pre-commit")
+
+    def test_warning_names_the_hooks_that_do_not_call_ours(self):
+        self.repo.own_hook("pre-commit")
+        self.repo.own_hook("commit-msg", call="pre-commit")  # copied, but the name not adapted
+        self.repo.own_hook("post-commit", call="post-commit")
+        (self.repo.path / ".git/hooks/post-commit").chmod(0o644)  # Git ignores it
+        self.link("prepare-commit-msg")
+        self.assertIn("not active: pre-commit, commit-msg, post-commit.", self.repo.export(self.session))
+
+
 class HumanEditTests:
     V1 = "".join(f"line {i}\n" for i in range(30))
     V2 = V1.replace("line 3\n", "LINE THREE\n")

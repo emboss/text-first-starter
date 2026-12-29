@@ -56,7 +56,8 @@ Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library 
    git config core.hooksPath .githooks
    ```
 
-   Git then ignores `.git/hooks/`. If you already use hooks there or through another tool, combine them first.
+   **Not if you already use Git hooks,** in `.git/hooks/` or through a tool such as Husky: Git would ignore them.
+   [Run both](../../../template/doc/ai-log/README.md#if-you-already-use-git-hooks) instead.
 
 ## Usage
 

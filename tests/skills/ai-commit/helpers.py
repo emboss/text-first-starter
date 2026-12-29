@@ -211,6 +211,14 @@ class Repo:
     def activate_hooks(self) -> None:
         self.git("config", "core.hooksPath", ".githooks")
 
+    def own_hook(self, name: str, folder: str = ".git/hooks", call: str = "") -> None:
+        """A hook of the user that prints its name, and calls ours as described in doc/ai-log/README.md."""
+        line = f'[ ! -x .githooks/{call} ] || .githooks/{call} "$@" || exit 1\n' if call else ""
+        file = self.path / folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"#!/bin/sh\n# .githooks/{name} in a comment is no call\n{line}echo own {name} >&2\n", encoding="utf-8")
+        file.chmod(0o755)
+
     def run(self, *cmd: str, check: bool = True, stdin: str = "", cwd: Path | None = None, **env):
         r = subprocess.run(cmd, cwd=cwd or self.path, env={**self.env, **env}, input=stdin,
                            capture_output=True, text=True, encoding="utf-8")

@@ -45,6 +45,7 @@ from transcript import TOKEN_FIELDS, answers_text, blocks, changed_lines, conten
 
 LOG_DIR = "doc/ai-log"
 HOOKS_DIR = ".githooks"
+HOOKS = ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit")
 HUMAN_EDITS = ("none", "minor", "major")
 MAX_OUTPUT_LINES = 60
 MAX_OUTPUT_CHARS = 4000
@@ -67,6 +68,28 @@ def git(*args: str, check: bool = True) -> str:
 
 def git_path(name: str) -> Path:
     return Path.cwd() / git("rev-parse", "--git-path", name)
+
+
+def inactive_hooks() -> list[str]:
+    """Our hooks that Git doesn't run, neither directly nor through a hook of the user that calls them."""
+    folder = git_path("hooks")  # respects core.hooksPath
+
+    def is_active(name: str) -> bool:
+        def calls_ours(text: str) -> bool:
+            code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+            return any(f"{HOOKS_DIR}/{name}" in line or "commit_hooks.py" in line for line in code)
+
+        if os.access(folder / name, os.X_OK):
+            files = [folder / name]
+            if folder.name == "_":  # Husky: generated files that run the ones in the folder above
+                files.append(folder.parent / name)
+            if any(calls_ours(f.read_text(encoding="utf-8", errors="replace")) for f in files if f.is_file()):
+                return True
+        # Hooks in the Git config. Before Git 2.54 there are none, and the command fails.
+        configured = git("hook", "list", name, check=False).splitlines()
+        return any(calls_ours(git("config", "--get", f"hook.{hook}.command", check=False)) for hook in configured)
+
+    return [name for name in HOOKS if not is_active(name)]
 
 
 def shared_config_lines(name: str) -> list[str]:
@@ -864,11 +887,13 @@ def main() -> None:
     if suspicious:
         print("  " + FORMAT_HINT)
     print(f"  commit message: {'proposal' if proposal else 'placeholder'} + trailers")
-    if git("config", "--get", "core.hooksPath", check=False).rstrip("/") == HOOKS_DIR:
-        print("Commit with: git commit")
+    inactive = inactive_hooks()
+    if inactive:
+        print(f"WARNING: these Git hooks are not active: {', '.join(inactive)}. Without them, git commit will not complete the message and the log.\n"
+              f"If you use no other Git hooks, run once per clone: git config core.hooksPath {HOOKS_DIR}\n"
+              f'Otherwise see "If you already use Git hooks" in {LOG_DIR}/README.md')
     else:
-        print(f"WARNING: the Git hooks are not active, so git commit will not insert the message.\n"
-              f"Run once per clone: git config core.hooksPath {HOOKS_DIR}")
+        print("Commit with: git commit")
 
 
 if __name__ == "__main__":

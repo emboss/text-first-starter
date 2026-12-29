@@ -8,6 +8,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 TEMPLATE = PROJECT / "template"
 SKILLS = sorted(folder.name for folder in (TEMPLATE / ".agents/skills").iterdir() if folder.is_dir())
+IGNORED_FOLDERS = ("ai-log", "plans", "research")  # in doc/
 
 
 def files(root):
@@ -72,9 +73,9 @@ class TemplateTest(unittest.TestCase):
         self.assertNotRegex(read(PROJECT / "copier.yml"), r"(?m)^_(tasks|migrations|jinja_extensions)\b")
 
     def test_nothing_specific_to_this_repository(self):
-        """Logs, research and skill documentation stay here."""
-        self.assertEqual([p.name for p in (TEMPLATE / "doc").iterdir() if p.name not in ("README.md", "development.md", "ai-log", "research")], [])
-        for folder in ("ai-log", "research"):
+        """Logs, plans, research and skill documentation stay here."""
+        self.assertEqual({p.name for p in (TEMPLATE / "doc").iterdir()}, {"README.md", "development.md", *IGNORED_FOLDERS})
+        for folder in IGNORED_FOLDERS:
             self.assertEqual([p.name for p in (TEMPLATE / "doc" / folder).iterdir()], ["README.md"])
 
     def test_hooks_are_executable(self):
@@ -83,18 +84,34 @@ class TemplateTest(unittest.TestCase):
 
 
 class IgnoredFoldersTest(unittest.TestCase):
-    """Agents ignore collected material and past conversations unless the user adds a file to the context."""
+    """Agents ignore collected material, past plans and past conversations unless the user adds a file to the context."""
 
-    def test_rule_and_skills_name_both_folders(self):
+    def test_rule_and_skills_name_all_folders(self):
         skills = TEMPLATE / ".agents/skills"
         for page in (TEMPLATE / "AGENTS.md", PROJECT / "AGENTS.md", TEMPLATE / "doc/README.md",
                      skills / "doc-gardening/SKILL.md", skills / "document-codebase/SKILL.md"):
-            for folder in ("doc/research/", "doc/ai-log/"):
+            for folder in IGNORED_FOLDERS:
                 with self.subTest(page=str(page.relative_to(PROJECT)), folder=folder):
-                    self.assertIn(f"`{folder}`", read(page))
+                    self.assertIn(f"`doc/{folder}/`", read(page))
+
+    def test_approved_plans_are_saved(self):
+        """The same rule applies in projects and in this repository."""
+        rules = []
+        for root in (TEMPLATE, PROJECT):
+            with self.subTest(root=root.name):
+                rule = re.search(r"(?m)^- When the user approves a plan.*\n(?:  .*\n)*", read(root / "AGENTS.md"))
+                self.assertIsNotNone(rule)
+                self.assertIn("`doc/plans/YYYY-MM-DD-short-description.md`", rule.group())
+                rules.append(rule.group())
+        self.assertEqual(len(set(rules)), 1)
+
+    def test_names_of_saved_plans(self):
+        for plan in (PROJECT / "doc/plans").iterdir():
+            if plan.name != "README.md":
+                self.assertRegex(plan.name, r"^\d{4}-\d\d-\d\d-[a-z0-9]+(-[a-z0-9]+)*\.md$")
 
     def test_this_repository_uses_the_same_readme(self):
-        for folder in ("ai-log", "research"):
+        for folder in IGNORED_FOLDERS:
             self.assertEqual(os.readlink(PROJECT / f"doc/{folder}/README.md"), f"../../template/doc/{folder}/README.md")
 
 

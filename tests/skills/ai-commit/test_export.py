@@ -216,7 +216,7 @@ class SetupTests:
     def test_warning_while_the_hooks_are_inactive(self):
         repo = self.make_repo(hooks=False)
         s = repo.session("a").user("Go").assistant("ok")
-        self.assertIn("WARNING: the Git hooks are not active", repo.export(s))
+        self.assertIn("WARNING: these Git hooks are not active", repo.export(s))
         repo.activate_hooks()
         self.assertNotIn("WARNING", repo.export(s))
 
