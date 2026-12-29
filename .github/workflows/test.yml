@@ -8,13 +8,15 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - python: "3.9"    # the oldest supported version; Copier needs a newer one
+            os: ubuntu-24.04 # the last one with Python 3.9
           - python: "3.13"
+            os: ubuntu-latest
             copier: true
     steps:
       - uses: actions/checkout@v4
