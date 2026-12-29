@@ -3,6 +3,8 @@
   NAME, ASSISTANT       "Claude Code" (the program) and "Claude" (who speaks in the log)
   PROVIDER              key in pricing.json
   PRICE_NOTE            what the cost is, for the log's footnote; {date} is the provider's as_of
+  CREDITS               optional (front matter key, label, trailer) for usage with a credits field.
+                        A missing charge is None, a free request is 0.
   VERSION_FIELD         front matter field for the client version; also identifies the client's logs
   USED, IGNORED         the record types the reader handles, and those it skips on purpose
   INSIDE                nested objects whose fields matter, for check_formats.py
@@ -17,7 +19,8 @@
   subagents(s, children, ignored, notes)    -> entries of subagents active during session s
   usage(entries)                            -> {response id: token counts and model}
   price(usage, pricing)                     -> {category: USD per million tokens x tokens}, None if unknown.
-      `pricing` is the provider's entry in pricing.json.
+      `pricing` is the provider's entry in pricing.json. Use the "unitemized" category
+      when only the total is known.
   edit_tracker(entries, root)               -> function(entry, files) that updates the AI's last file versions
   spoken(block, result, detail)             -> Markdown: a public message, a plan or an unanswered question from a tool
       call, otherwise "". Tool calls are not part of the log, so anything else in them is lost.

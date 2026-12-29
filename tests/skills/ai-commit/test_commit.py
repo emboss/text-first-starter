@@ -20,6 +20,8 @@ SQLite over Postgres
 
 
 class CommitTests:
+    credit_line = ""
+
     def setUp(self):
         super().setUp()
         self.session = self.repo.session("a").user("Go").assistant("ok").ai_commit()
@@ -47,7 +49,7 @@ AI-Model: {self.model}
 AI-Effort: high
 AI-Prompts: 1
 AI-Tokens: output 1000, input 1000, cache-write {self.writes}, cache-read {self.reads}
-AI-Cost-Estimate: {self.cost} USD
+AI-Cost-Estimate: {self.cost} USD{self.credit_line}
 Human-Edits: unspecified (measured: no staged file to compare with AI edits)""")
         self.assertEqual(self.repo.git("status", "--short"), "")
 

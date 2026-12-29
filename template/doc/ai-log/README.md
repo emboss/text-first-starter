@@ -175,10 +175,18 @@ e.g. in a reply that quotes the output of `ls -l`. Add such strings to `redact.t
 
 There is deliberately no grand total: it would mostly reflect the number of cache reads, i.e. the length of the conversation.
 
-The cost is an **estimate**. For Claude Code and Codex it is calculated from the API list prices in `.ai-commit/pricing.json`,
-which have to be updated by hand. For GitHub Copilot it is the charge GitHub recorded for each request, in AI credits,
-converted with `ai_credit_usd` from that file. Credits included in a plan may mean that you pay nothing extra.
-A request without a complete recorded charge stays unpriced and the log names its model.
+The **estimated cost** (`cost_usd_estimate`) covers all clients in the log. Claude Code and Codex use the API list
+prices in `.ai-commit/pricing.json`, which have to be updated by hand.
+
+Logs that include GitHub Copilot also show **Copilot AI credits** (`copilot_ai_credits`). These are the charges
+GitHub recorded for Copilot requests alone. The USD estimate already includes their value at `ai_credit_usd`
+from the same file. Credits included in a plan may mean that you pay nothing extra.
+
+If GitHub's breakdown is missing or disagrees with the total, the log keeps the total and shows the cost per
+token category as unknown. A request without a complete recorded charge stays unpriced. The log names its model
+and marks any remaining credit subtotal as partial. If no charge is available, credits are `null` in the front
+matter and unavailable in the trailer. A recorded zero counts as zero.
+
 The estimate covers recorded tokens, including identifiable subagents active during the selected interval. Child conversations
 are excluded. Missing links, activity outside that interval and unavailable child rollouts can leave subagent usage incomplete.
 Extra fees such as web searches are excluded. Subscription billing differs from API pricing.
@@ -221,18 +229,20 @@ If that gives a wrong picture, pass your own assessment. It is then marked as `d
 ```
 AI-Transcript: doc/ai-log/2026-11-14-1834-add-oauth-login.md
 AI-Session: 3f2c1d8e-…
-AI-Client: Claude Code
+AI-Client: GitHub Copilot
 AI-Model: claude-opus-5-6
 AI-Effort: high
 AI-Prompts: 4
 AI-Tokens: output 23456, input 12345, cache-write 100000, cache-read 1098766
 AI-Cost-Estimate: 1.54 USD
+AI-Copilot-Credits: 154.00
 Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
 AI-Message-Draft: yes
 ```
 
 `AI-Session` appears once per session. `AI-Client` names the program, or several if the log covers more than one.
 `AI-Model` names the models the user talked to. Models used only by subagents are listed in the log, and their tokens and cost are included.
+`AI-Copilot-Credits` appears only for logs that include Copilot. `AI-Cost-Estimate` stays in USD for all logs.
 `AI-Message-Draft` marks a message that started as an assistant's proposal, whether or not it was edited.
 
 The AI is never added as a co-author. Trailers you write yourself are preserved.

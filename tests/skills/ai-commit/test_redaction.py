@@ -39,6 +39,11 @@ class RedactionTest(unittest.TestCase):
                 self.assertNotIn(SECRET, cleaned)
                 self.assertIn("[REDACTED", cleaned)
 
+    def test_short_inline_password(self):
+        self.assertEqual(self.cleaner.text("Please revise. password=hunter2"), "Please revise. password=[REDACTED]")
+        self.assertEqual(self.cleaner.text("if password == hash123:"), "if password == hash123:")
+        self.assertEqual(self.cleaner.text("set max_password=1234567"), "set max_password=1234567")
+
     def test_ordinary_text_is_unchanged(self):
         for text in (
             "val token: String = next()",

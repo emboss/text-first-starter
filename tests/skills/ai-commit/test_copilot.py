@@ -49,6 +49,21 @@ class CopilotTest(RepoTestCase):
         self.assertIn("answers: 0", log)
         self.assertIn("has no recorded response", log)
 
+    def test_answer_before_an_interruption_survives_without_tool_completion(self):
+        s = self.start()
+        call = s.call("ask_user", QUESTION)
+        s.add("human_response.recorded", toolCallId=call, actor="human_response",
+              response={"responseKind": "ask_user", **QUESTION, "content": {"db": "pg"}})
+        log = self.log(s.add("abort", reason="user_initiated"))
+        self.assertIn("answers: 1", log)
+        self.assertIn("- Answer: **Postgres**", log)
+        self.assertNotIn("(no answer)", log)
+
+    def test_plan_result_without_a_recorded_decision(self):
+        log = self.log(self.start().tool("exit_plan_mode", {"summary": "Draft"}, "Please revise. password=hunter2"))
+        self.assertIn("*Recorded result:* Please revise. password=[REDACTED]", log)
+        self.assertIn("plans_rejected: 0", log)
+
     def test_plan_review(self):
         for approved, expected in ((True, "approved the plan"), (False, "rejected the plan")):
             with self.subTest(approved=approved):
@@ -104,6 +119,15 @@ class CopilotTest(RepoTestCase):
         self.assertNotIn("Commit with the skill", log)
         self.assertNotIn("SKILL TURN", log)
 
+    def test_other_skills_do_not_hide_turns(self):
+        s = self.start().assistant("ok").user("Review")
+        s.add("skill.invoked", name="review-ai-commit", trigger="user-invoked").assistant("Reviewed")
+        s.user("Explain").user("INJECTED", source="skill-ai-commit-help").assistant("Explained")
+        log = self.log(s)
+        self.assertIn("Reviewed", log)
+        self.assertIn("Explained", log)
+        self.assertNotIn("INJECTED", log)
+
     def test_interruption(self):
         log = self.log(self.start().assistant("Working").add("abort", reason="user_initiated"))
         self.assertIn("interrupted Copilot", log)
@@ -112,6 +136,56 @@ class CopilotTest(RepoTestCase):
         log = self.log(self.start().assistant("SUBAGENT TEXT", agent="x").assistant("ok"))
         self.assertNotIn("SUBAGENT TEXT", log)
         self.assertIn("\nsubagent_api_calls: 1\n", log)
+        self.assertIn("\ncopilot_ai_credits: 6.2\n", log)
+
+    def test_legacy_subagents_count_but_are_not_shown(self):
+        s = self.start().add("assistant.message", content="CHILD", parentToolCallId="task")
+        log = self.log(s.usage(parentToolCallId="task").assistant("Main"))
+        self.assertNotIn("CHILD", log)
+        self.assertIn("\nsubagent_api_calls: 1\n", log)
+        self.assertIn("\ncopilot_ai_credits: 6.2\n", log)
+
+    def test_recorded_total_wins_even_without_reliable_details(self):
+        s = self.start().message("Done")
+        row = {"tokenType": "input", "tokenCount": 1000, "costPerBatch": 4e11, "batchSize": 1_000_000}
+        s.usage(copilotUsage={"totalNanoAiu": 2_500_000_000})
+        s.usage(copilotUsage={"totalNanoAiu": 1_500_000_000, "tokenDetails": [row]})
+        log = self.log(s)
+        self.assertIn("cost_usd_estimate: 0.04\n", log)
+        self.assertIn("copilot_ai_credits: 4.0\n", log)
+        self.assertIn("| Input (uncached) | 2,000 | unknown |", log)
+        self.assertIn("cost_unpriced_models: []", log)
+
+    def test_zero_is_a_recorded_charge(self):
+        log = self.log(self.start().message("Done").usage(copilotUsage={"totalNanoAiu": 0}))
+        self.assertIn("cost_usd_estimate: 0.0\n", log)
+        self.assertIn("copilot_ai_credits: 0.0\n", log)
+
+    def test_invalid_breakdown_does_not_invalidate_the_charge(self):
+        bill = {"totalNanoAiu": 40_000_000, "tokenDetails": [{"tokenType": [], "batchSize": 0}]}
+        log = self.log(self.start().message("Done").usage(copilotUsage=bill))
+        self.assertIn("cost_usd_estimate: 0.0004\n", log)
+        self.assertIn("copilot_ai_credits: 0.04\n", log)
+
+    def test_partial_charge_with_recorded_zero(self):
+        s = self.start().message("Done").usage(copilotUsage={"totalNanoAiu": 0})
+        log = self.log(s.usage(aiCreditsStatus="partial"))
+        self.assertIn("cost_usd_estimate: 0.0\n", log)
+        self.assertIn("copilot_ai_credits: 0.0\n", log)
+        self.assertIn("| Copilot AI credits | 0.00 (partial) |", log)
+
+    def test_details_without_a_recorded_total_are_not_a_charge(self):
+        row = {"tokenType": "input", "tokenCount": 1000, "costPerBatch": 4e11, "batchSize": 1_000_000}
+        log = self.log(self.start().message("Done").usage(copilotUsage={"tokenDetails": [row]}))
+        self.assertIn("cost_usd_estimate: null", log)
+        self.assertIn("copilot_ai_credits: null", log)
+
+    def test_no_complete_charge(self):
+        log = self.log(self.start().message("Done").usage(aiCreditsStatus="partial"))
+        self.assertIn("cost_usd_estimate: null", log)
+        self.assertIn("copilot_ai_credits: null", log)
+        self.repo.commit(subject="No charge available")
+        self.assertEqual(self.repo.trailer("AI-Copilot-Credits"), ["unavailable"])
 
     def test_compaction_is_marked_and_charged(self):
         used = {"model": "claude-opus-5-6", "inputTokens": 500, "outputTokens": 500}
@@ -123,11 +197,12 @@ class CopilotTest(RepoTestCase):
         self.assertNotIn("SUMMARY", log)
         # The compaction has no charge, so the total is not the whole truth.
         self.assertIn("(unpriced usage: claude-opus-5-6)", log)
+        self.assertIn("6.20 (partial)", log)
 
 
 class CopilotCostTest(unittest.TestCase):
     USAGE = {"inputTokens": 3000, "outputTokens": 10, "cacheReadTokens": 1000, "cacheWriteTokens": 1000,
-             "copilotUsage": {"tokenDetails": [
+             "copilotUsage": {"totalNanoAiu": 400_000_000, "tokenDetails": [
                  {"tokenType": "input", "tokenCount": 1000, "costPerBatch": 4e11, "batchSize": 1_000_000},
                  {"tokenType": "output", "tokenCount": 10, "costPerBatch": 0, "batchSize": 1_000_000}]}}
 
@@ -139,7 +214,8 @@ class CopilotCostTest(unittest.TestCase):
 
     def test_incomplete_or_unknown_charges_are_not_guessed(self):
         unknown = {"tokenDetails": [{"tokenType": "audio", "tokenCount": 1, "costPerBatch": 1, "batchSize": 1}]}
-        for change in ({"aiCreditsStatus": "partial"}, {"copilotUsage": unknown}, {"copilotUsage": {}}):
+        for change in ({"aiCreditsStatus": "partial"}, {"copilotUsage": unknown}, {"copilotUsage": {}},
+                       {"copilotUsage": {"totalNanoAiu": -1}}, {"copilotUsage": {"totalNanoAiu": True}}):
             with self.subTest(change=change):
                 self.assertIsNone(price(counts({**self.USAGE, **change}), {"ai_credit_usd": 0.01}))
 

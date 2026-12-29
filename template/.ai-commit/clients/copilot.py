@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections import defaultdict
 from pathlib import Path
 
-from transcript import answers_text, blocks, content_of, load_jsonl, parse_ts, type_name
+from transcript import TOKEN_FIELDS, answers_text, load_jsonl, parse_ts, type_name
 
 NAME, ASSISTANT, PROVIDER = "GitHub Copilot", "Copilot", "github"
 VERSION_FIELD = "copilot_version"
+CREDITS = ("copilot_ai_credits", "Copilot AI credits", "AI-Copilot-Credits")
 PRICE_NOTE = ("GitHub's recorded charge in AI credits, at the credit price as of {date}; "
               "credits included in a plan may mean no extra payment")
 
@@ -143,24 +145,22 @@ SKILL = re.compile(r"^/ai-commit(?=\s|$)")
 PATCH_SECTION = re.compile(r"(?m)^\*\*\* (Add|Update|Delete) File: (.+)\n")
 
 
+def amount(n) -> bool:
+    return type(n) in (int, float) and 0 <= n < math.inf
+
+
 def counts(usage: dict) -> dict | None:
-    """Mutually exclusive token categories and what GitHub charged for each, in billionths of an AI credit."""
+    """Keep the request's recorded charge separate from the optional breakdown."""
     fields = ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens")
     total, output, read, write = (usage.get(k, 0) for k in fields)
     if (not {"inputTokens", "outputTokens"} <= usage.keys()
             or any(type(n) is not int or n < 0 for n in (total, output, read, write)) or read + write > total):
         return None
     found = dict(input=total - read - write, output=output, cache_read=read, cache_write=write)
-    charge = dict.fromkeys(found, 0.0)
-    details = items(obj(usage.get("copilotUsage")).get("tokenDetails"))
-    for row in map(obj, details):
-        kind, numbers = row.get("tokenType"), [row.get(k) for k in ("tokenCount", "costPerBatch", "batchSize")]
-        if kind not in charge or any(type(n) not in (int, float) for n in numbers) or not numbers[2]:
-            details = []
-            break
-        charge[kind] += numbers[0] * numbers[1] / numbers[2]
-    complete = details and usage.get("aiCreditsStatus") in (None, "complete")
-    return dict(found, nano_aiu=charge if complete else None)
+    bill = obj(usage.get("copilotUsage"))
+    nano = bill.get("totalNanoAiu")
+    complete = usage.get("aiCreditsStatus") in (None, "complete") and amount(nano)
+    return dict(found, credits=nano / 1e9 if complete else None, details=items(bill.get("tokenDetails")))
 
 
 def message_parts(data: dict) -> list[dict]:
@@ -191,7 +191,7 @@ def read(path: Path, paths: dict, notes: list[str]):
     if not records or records[0].get("type") != "session.start":
         raise ValueError("Invalid Copilot session")
     # A response or denial is its own event, but belongs to the result of the tool call.
-    responses, denied, executed = {}, {}, {}
+    responses, denied, executed, completed = {}, {}, {}, set()
     for r in records:
         data = obj(r.get("data"))
         call = string(data.get("toolCallId"))
@@ -199,6 +199,8 @@ def read(path: Path, paths: dict, notes: list[str]):
             responses[call] = data
         elif r.get("type") == "tool.execution_start":
             executed[call] = data
+        elif r.get("type") == "tool.execution_complete":
+            completed.add(call)
         elif r.get("type") == "permission.completed" and data.get("decisionSource") == "human_response":
             result = obj(data.get("result"))
             if result.get("kind") == "denied-interactively-by-user":
@@ -209,7 +211,7 @@ def read(path: Path, paths: dict, notes: list[str]):
     prompt, replied, skill_next = None, False, False
     for r in records:
         data, event = obj(r.get("data")), string(r.get("type"))
-        sub = bool(r.get("agentId"))
+        sub = bool(r.get("agentId") or data.get("parentToolCallId") or obj(data.get("usage")).get("parentToolCallId"))
         base = {"timestamp": string(r.get("timestamp")), "version": version, "isSidechain": sub}
 
         def emit(kind, content=None, **extra):
@@ -231,7 +233,7 @@ def read(path: Path, paths: dict, notes: list[str]):
             source = string(data.get("source"))
             if (sub or source not in ("", "user") or data.get("isAutopilotContinuation")
                     or data.get("agentAuthored")):
-                if source.startswith("skill-ai-commit") and prompt:
+                if not sub and source == "skill-ai-commit" and prompt:
                     prompt["skill"] = True
                 continue
             shell = data.get("agentMode") == "shell"
@@ -241,7 +243,7 @@ def read(path: Path, paths: dict, notes: list[str]):
                           queued=data.get("delivery") in ("steering", "queued"))
             replied = skill_next = False
         elif event in ("skill.invoked", "skill.invoked_ref"):
-            if string(data.get("name")).endswith("ai-commit") and data.get("trigger") != "context-load":
+            if not sub and data.get("name") == "ai-commit" and data.get("trigger") != "context-load":
                 # Either order: the invocation may be recorded before or after the message.
                 if prompt and (data.get("trigger") == "agent-invoked" or not replied):
                     prompt["skill"] = True
@@ -259,8 +261,13 @@ def read(path: Path, paths: dict, notes: list[str]):
                 content.append(block)
             replied = replied or not sub
             emit("assistant", content, model=string(data.get("model")) or model, effort=effort)
-        elif event == "tool.execution_complete":
+        elif event in ("tool.execution_complete", "human_response.recorded", "permission.completed"):
             id_ = string(data.get("toolCallId"))
+            # An interruption can leave a recorded decision without a tool result.
+            if event != "tool.execution_complete" and id_ in completed:
+                continue
+            if event == "permission.completed" and id_ not in denied:
+                continue
             call, result = calls.get(id_, {}), obj(data.get("result"))
             success = data.get("success") is True
             block = {"type": "tool_result", "tool_use_id": id_, "is_error": not success, "content": ""}
@@ -320,14 +327,32 @@ def usage(entries):
 
 
 def price(m: dict, prices: dict) -> dict[str, float] | None:
-    charge = m["nano_aiu"]
-    if charge is None:
+    if m["credits"] is None:
         return None
-    # USD per million, like the other clients: the exporter divides by a million.
-    return {k: v / 1e9 * prices["ai_credit_usd"] * 1e6 for k, v in charge.items()}
+    # The exporter divides by a million. Only itemize if the rows explain the entire charge.
+    factor = prices["ai_credit_usd"] * 1e6
+    unitemized = {"unitemized": m["credits"] * factor}
+    charge = dict.fromkeys(TOKEN_FIELDS, 0.0)
+    for row in map(obj, m["details"]):
+        kind = string(row.get("tokenType"))
+        n, rate, size = (row.get(k) for k in ("tokenCount", "costPerBatch", "batchSize"))
+        if kind not in charge or not all(map(amount, (n, rate, size))) or not size:
+            return unitemized
+        charge[kind] += n * rate / size
+    if not m["details"] or sum(charge.values()) / 1e9 != m["credits"]:
+        return unitemized
+    return {k: v / 1e9 * factor for k, v in charge.items()}
 
 
 # ----------------------------------------------------------------------- edits
+
+def replace_once(content: str, old: str, new: str) -> str | None:
+    """Reject ambiguous matches, even when they overlap."""
+    first = content.find(old)
+    if first < 0 or first != content.rfind(old):
+        return None
+    return content.replace(old, new, 1)
+
 
 def patched(content: str, hunks: str) -> str | None:
     """Apply the hunks of an apply_patch call. None unless each fits in exactly one place."""
@@ -338,9 +363,11 @@ def patched(content: str, hunks: str) -> str | None:
             continue
         old = "".join(line[1:] + "\n" for line in lines if not line.startswith("+"))
         new = "".join(line[1:] + "\n" for line in lines if not line.startswith("-"))
-        if not old or content.count("\n" + old) != 1:
+        if not old:
             return None
-        content = content.replace("\n" + old, "\n" + new)
+        content = replace_once(content, "\n" + old, "\n" + new)
+        if content is None:
+            return None
     return content[1:]
 
 
@@ -378,8 +405,7 @@ def edit_tracker(entries, root: Path):
             f["content"] = string(inp.get("file_text"))
             return
         old, new = string(inp.get("old_str")), string(inp.get("new_str"))
-        fits = f["content"] is not None and old and f["content"].count(old) == 1
-        f["content"] = f["content"].replace(old, new) if fits else None
+        f["content"] = replace_once(f["content"], old, new) if f["content"] is not None and old else None
 
     return apply
 
@@ -457,6 +483,8 @@ def spoken(block, result, detail):
         out = "**📋 Proposed plan**\n\n" + plan(inp, response)
         if response and not by_user(result):
             out += "\n\n*Answered automatically, not by the user.*"
+        elif not response and result.get("content"):
+            out += f"\n\n*Recorded result:* {result['content']}"
         return out
     return ""
 

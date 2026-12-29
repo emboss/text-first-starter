@@ -8,12 +8,21 @@ from .test_commit import CommitTests, HumanEditTests
 
 class CopilotCommitTest(CommitTests, HumanEditTests, RepoTestCase):
     client = "copilot"
+    credit_line = "\nAI-Copilot-Credits: 3.10"
     name, model, writes, reads, cost = "GitHub Copilot", "claude-opus-5-6", 1000, 10000, "0.03"
 
     def test_edits_of_a_created_file_are_followed(self):
         s = self.repo.session("a").user("Go").write("a.txt", self.V1).edit("a.txt", "line 3\n", "LINE THREE\n")
         self.repo.write("a.txt", self.V2)
         self.assertEqual(self.commit(s), "none (measured: 0 lines changed in 0 of 1 file AI edited)")
+
+    def test_overlapping_matches_cannot_be_compared(self):
+        s = self.repo.session("a").user("Go").write("a.txt", "a\na\n").write("b.txt", "aaa\n")
+        s.patch("*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+b\n*** End Patch\n")
+        s.edit("b.txt", "aa", "b")
+        self.repo.write("a.txt", "a\nb\n")
+        self.repo.write("b.txt", "ab\n")
+        self.assertTrue(self.commit(s).startswith("unspecified "))
 
     def test_patches_are_followed_only_where_they_fit(self):
         s = self.repo.session("a").user("Go").write("a.txt", self.V1).write("b.txt", "one\n")

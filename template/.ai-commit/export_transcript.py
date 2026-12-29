@@ -35,6 +35,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 sys.dont_write_bytecode = True  # importing the modules must not write into the repository
 
@@ -282,19 +283,42 @@ def load_pricing() -> dict:
 
 def estimate_cost(usage: dict, pricing: dict) -> tuple[dict[str, float], list[str]]:
     """USD per token category, and the models without a price."""
-    cost, unknown = {k: 0.0 for k in TOKEN_FIELDS}, set()
+    cost, unknown = {}, set()
     for m in usage.values():
         client = CLIENTS[m["client"]]
         usd = client.price(m, pricing[client.PROVIDER])
         if usd is None:
             unknown.add(m["model"])
             continue
+        if not cost:
+            cost = dict.fromkeys(TOKEN_FIELDS, 0.0)
         for k, v in usd.items():
-            cost[k] += v / 1_000_000
+            cost[k] = cost.get(k, 0.0) + v / 1_000_000
     return cost, sorted(unknown)
 
 
-# ----------------------------------------------------------------- human edits
+class CreditTotal(NamedTuple):
+    field: str
+    label: str
+    trailer: str
+    total: float | None
+    text: str
+
+
+def credit_totals(clients: list[str], usage: dict):
+    """Keep each client's credits separate, even when clients share a model."""
+    for client in clients:
+        labels = getattr(CLIENTS[client], "CREDITS", None)
+        if not labels:
+            continue
+        charges = [m["credits"] for m in usage.values() if m["client"] == client]
+        known = [n for n in charges if n is not None]
+        total = round(sum(known), 9) if known else None
+        text = f"{total:.2f}" if known else "unavailable"
+        if known and len(known) < len(charges):
+            text += " (partial)"
+        yield CreditTotal(*labels, total, text)
+
 
 def cost_footnote(clients: list[str], pricing: dict) -> str:
     """What the estimate is based on. It differs between clients."""
@@ -308,6 +332,8 @@ def cost_footnote(clients: list[str], pricing: dict) -> str:
         texts.append(prefix + note.format(date=date) + ".")
     return " ".join(texts)
 
+
+# ----------------------------------------------------------------- human edits
 
 def plural(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
@@ -505,6 +531,9 @@ SECRET_PATTERNS: list[tuple[re.Pattern, str]] = [
     # A line of YAML or .properties, also in a diff or with line numbers: password: value
     (re.compile(rf"(?im)^([ \t\d+\-→]*[\w.\-]*{SECRET_WORD}(?::[ \t]+|=))[^\s\"'()\[\]{{}}<>$,;]{{6,}}(?=[ \t]*(?:#.*)?$)"),
      r"\1[REDACTED]"),
+    # Short mixed passwords in inline assignments, e.g. a command copied into a reply.
+    (re.compile(r"(?i)(\b(?:password|passwd|passphrase)=)(?=[^\s]*\d)(?=[^\s]*[a-z])[^\s\"'()\[\]{}<>$,;`|]{6,}"),
+     r"\1[REDACTED]"),
     # Anywhere else, only if the value looks random (letters and digits): the password is: abc12345
     (re.compile(rf"(?i)({SECRET_WORD}(?: is)?\s*[:=]\s*)(?=[^\s]*\d)(?=[^\s]*[a-z])[^\s\"'()\[\]{{}}<>$,;`|]{{8,}}"),
      r"\1[REDACTED]"),
@@ -691,13 +720,15 @@ def main() -> None:
     tokens, sub_tokens = sum_tokens(usage), sum_tokens(sub_usage)
     pricing = load_pricing()
     cost, unpriced = estimate_cost(usage, pricing)
+    credits = list(credit_totals(clients, usage))
     unpriced_names = [cleaner.text(name) for name in unpriced]
     dates = [pricing[CLIENTS[c].PROVIDER]["as_of"] for c in clients]
     pricing_date = ", ".join(dict.fromkeys(dates))
     total_cost = sum(cost.values())
     incomplete = any("usage" in note.lower() or "token" in note.lower() for note in notes
                      if not note.startswith("Unknown "))  # those contain arbitrary names
-    priced = any(m["model"] not in unpriced for m in usage.values()) or bool(total_cost)
+    priced = bool(cost)
+    itemized = priced and "unitemized" not in cost
     cost_text = f"${total_cost:.2f}" if priced else "unavailable"
     token_text = ("output {output}, input {input}, cache-write {cache_write}, cache-read {cache_read}".format(**tokens)
                   if usage else "unavailable")
@@ -757,6 +788,7 @@ def main() -> None:
         "tokens": tokens if usage else None,
         "tokens_subagents": sub_tokens,
         "cost_usd_estimate": round(total_cost, 4) if priced else None,
+        **{c.field: c.total for c in credits},
         "cost_unpriced_models": unpriced_names,
         "pricing_as_of": pricing_date,
     }
@@ -777,11 +809,12 @@ def main() -> None:
         f"| API calls | {api_calls or 'unknown'} (+ {meta['subagent_api_calls']} by subagents) |",
         f"| Tool calls | {', '.join(f'{k} × {v}' for k, v in tool_calls.most_common()) or 'none'} |",
         f"| **Estimated cost** | **{cost_text}**{cost_note} |",
+        *(f"| {c.label} | {c.text} |" for c in credits),
         "",
         "| Tokens | Count | Estimated cost |",
         "|---|---:|---:|",
         *(f"| {label} | {format(tokens[k], ',') if usage else 'unknown'} | "
-          f"{'$' + format(cost[k], '.2f') if priced else 'unknown'} |" for k, label in TOKEN_LABELS.items()),
+          f"{'$' + format(cost[k], '.2f') if itemized else 'unknown'} |" for k, label in TOKEN_LABELS.items()),
         "",
         f"<sub>Known subagents included. {cost_footnote(clients, pricing)}</sub>",
         "",
@@ -812,6 +845,7 @@ def main() -> None:
         f"AI-Prompts: {prompts}",
         f"AI-Tokens: {token_text}",
         "AI-Cost-Estimate: " + (f"{total_cost:.2f} USD" if priced else "unavailable") + cost_note,
+        *(f"{c.trailer}: {c.text}" for c in credits),
     ]
     state["pending"] = {
         "log_file": rel,
@@ -830,6 +864,8 @@ def main() -> None:
     # ---- report ----------------------------------------------------------------------
     print(f"Wrote and staged {rel}")
     print(f"  {plural(prompts, 'prompt')}, {plural(document.count('[REDACTED'), 'redaction')}, estimated cost {cost_text}{cost_note}")
+    for c in credits:
+        print(f"  {c.label}: {c.text}")
     print("  tokens: " + token_text)
     print(f"  sessions in this log: {len(sessions)}")
     for s in sessions:

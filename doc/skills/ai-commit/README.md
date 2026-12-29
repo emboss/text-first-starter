@@ -26,12 +26,13 @@ Players asked for a way back after a wrong click.
 
 AI-Transcript: doc/ai-log/2026-11-14-1834-add-undo.md
 AI-Session: 3f2c1d8e-…
-AI-Client: Claude Code
+AI-Client: GitHub Copilot
 AI-Model: claude-opus-5-6
 AI-Effort: high
 AI-Prompts: 4
 AI-Tokens: output 23456, input 12345, cache-write 100000, cache-read 1098766
 AI-Cost-Estimate: 1.54 USD
+AI-Copilot-Credits: 154.00
 Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
 ```
 
@@ -115,7 +116,9 @@ Paths are relative to a project that uses the skill. In this repository the file
   [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing),
   [OpenAI](https://developers.openai.com/api/docs/pricing/) and
   [GitHub](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing) pages. Update the provider's `as_of` date.
-  Copilot records its charges itself, so GitHub's block only needs the price of an AI credit.
+  Copilot records each request's charge in `copilotUsage.totalNanoAiu`. Divide by a billion for AI credits.
+  GitHub's block only needs the USD price of a credit. The optional `tokenDetails` supply the breakdown
+  only when their charges add up to the recorded total.
 - **Transcript formats** are internal and may change. The Codex reader follows the
   [rollout records](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs)
   and [persistence rules](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs).

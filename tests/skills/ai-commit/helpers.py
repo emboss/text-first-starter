@@ -215,7 +215,7 @@ class CopilotSession:
         usage = {"model": "claude-opus-5-6", "inputTokens": 12_000, "outputTokens": 1000, "cacheReadTokens": 10_000,
                  "cacheWriteTokens": 1000, "aiCreditsStatus": "complete", "reasoningEffort": "high",
                  "accounting": {"usageId": f"u-{self.name}-{len(self.entries)}"},
-                 "copilotUsage": {"tokenDetails": details}, **fields}
+                 "copilotUsage": {"totalNanoAiu": 3_100_000_000, "tokenDetails": details}, **fields}
         return self.add("session.usage_record", agent, usage=usage)
 
     def call(self, name, inp, agent=""):

@@ -73,7 +73,8 @@ Arguments given: `$ARGUMENTS`
    COMMIT_MESSAGE
    ```
 
-5. **Report** briefly, from the script output: the log file, estimated cost, output tokens and number of redactions.
+5. **Report** the log file, estimated cost, Copilot AI credits when shown, output tokens and number of redactions.
+   Keep it brief and use the script output.
    - If the log contains more than one session, list them and point out any that look unrelated to this work.
      The argument `current` leaves the others for a later commit.
    - Pass on every warning and note the script printed.

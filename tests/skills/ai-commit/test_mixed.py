@@ -14,6 +14,7 @@ class MixedTest(RepoTestCase):
     def test_combined_log_and_resume(self):
         self.repo.export(self.a, "--both")
         log = self.repo.log()
+        self.assertNotIn("copilot_ai_credits", log)
         self.assertLess(log.index("Codex work"), log.index("Claude work"))
         for expected in ('clients: ["claude", "codex"]', 'output: 2000', 'prompts: 2',
                          "🤖 Claude", "🤖 Codex", 'models: ["claude-opus-5-6", "gpt-5.3-codex"]'):
@@ -27,6 +28,18 @@ class MixedTest(RepoTestCase):
         self.assertIn("Next prompt", out)
         self.assertNotIn("Codex work", out)
         self.assertNotIn("Claude work", out)
+
+    def test_credits_only_cover_copilot_while_usd_covers_every_client(self):
+        self.repo.session("c", client="copilot").user("Go").assistant("Done")
+        out = self.repo.export(self.b, "--both")
+        self.assertIn("Copilot AI credits", out)
+        log = self.repo.log()
+        self.assertIn("copilot_ai_credits: 3.1\n", log)
+        self.assertIn("| Copilot AI credits | 3.10 |", log)
+        self.assertIn("cost_usd_estimate: 0.0989\n", log)
+        self.repo.commit(subject="All clients")
+        self.assertEqual(self.repo.trailer("AI-Copilot-Credits"), ["3.10"])
+        self.assertEqual(self.repo.trailer("AI-Cost-Estimate"), ["0.10 USD"])
 
     def test_independent_history_and_fresh_clone(self):
         self.repo.export(self.a)
