@@ -4,6 +4,9 @@ Copier updates projects to the latest version listed here. Steps you have to do 
 
 ## Unreleased
 
+- `ai-commit`: GitHub Copilot is supported, as agent sessions in VS Code and in Copilot CLI, but not the "Local" chat.
+  The estimated cost is the charge GitHub records in AI credits. `both` now includes all supported clients.
+  **To do** if you changed `.ai-commit/clients/`: `price()` now receives the provider's whole block from `pricing.json`
 - `ai-commit`: Codex logs now keep public messages sent through a tool and answers recorded in text blocks.
   Rejected calls show the command or file when available. The JavaScript that ran a tool stays out of the log
 

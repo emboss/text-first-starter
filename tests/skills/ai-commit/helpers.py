@@ -172,18 +172,98 @@ class CodexSession:
         return self.user("$ai-commit message").assistant("SKILL TURN")
 
 
+class CopilotSession:
+    """Builds an event log in the format Copilot writes to ~/.copilot/session-state/."""
+    client = "copilot"
+    # Billionths of an AI credit per million tokens
+    RATES = {"input": 400e9, "cache_write": 500e9, "cache_read": 20e9, "output": 2000e9}
+
+    def __init__(self, repo, name, cwd, start):
+        self.repo, self.name, self.cwd = repo, name, cwd
+        self.time = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
+        self.entries = []
+        self.path = repo.copilot / "session-state" / name / "events.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.add("session.start", sessionId=name, copilotVersion="1.0.0", selectedModel="claude-opus-5-6",
+                 reasoningEffort="high", context={"cwd": str(cwd)})
+
+    def add(self, type_, agent="", **data):
+        self.time += timedelta(seconds=1)
+        entry = {"type": type_, "id": f"{self.name}-{len(self.entries)}", "parentId": None,
+                 "timestamp": self.time.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "data": data}
+        if agent:
+            entry["agentId"] = agent
+        self.entries.append(entry)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+        return self
+
+    def user(self, content, **data):
+        return self.add("user.message", content=content, **data)
+
+    def message(self, content="", requests=(), agent=""):
+        return self.add("assistant.message", agent, content=content, model="claude-opus-5-6",
+                        toolRequests=list(requests))
+
+    def assistant(self, text, agent=""):
+        return self.message(text, agent=agent).usage(agent=agent)
+
+    def usage(self, agent="", **fields):
+        rows = [("input", 1000), ("cache_write", 1000), ("cache_read", 10_000), ("output", 1000)]
+        details = [{"tokenType": kind, "tokenCount": n, "costPerBatch": self.RATES[kind], "batchSize": 1_000_000}
+                   for kind, n in rows]
+        usage = {"model": "claude-opus-5-6", "inputTokens": 12_000, "outputTokens": 1000, "cacheReadTokens": 10_000,
+                 "cacheWriteTokens": 1000, "aiCreditsStatus": "complete", "reasoningEffort": "high",
+                 "accounting": {"usageId": f"u-{self.name}-{len(self.entries)}"},
+                 "copilotUsage": {"tokenDetails": details}, **fields}
+        return self.add("session.usage_record", agent, usage=usage)
+
+    def call(self, name, inp, agent=""):
+        """A tool call without its result -> its ID."""
+        id_ = f"tool-{self.name}-{len(self.entries)}"
+        self.message(requests=[{"toolCallId": id_, "name": name, "arguments": inp}], agent=agent)
+        self.add("tool.execution_start", agent, toolCallId=id_, toolName=name, arguments=inp)
+        return id_
+
+    def done(self, id_, result="ok", error=False, agent=""):
+        return self.add("tool.execution_complete", agent, toolCallId=id_, success=not error,
+                        result={"content": result})
+
+    def tool(self, name, inp, result="ok", error=False, agent=""):
+        return self.done(self.call(name, inp, agent), result, error, agent)
+
+    def respond(self, name, inp, response, actor="human_response", result="ok"):
+        """A question or plan review with the recorded response."""
+        id_ = self.call(name, inp)
+        self.add("human_response.recorded", toolCallId=id_, actor=actor, response=response)
+        return self.done(id_, result)
+
+    def write(self, file, content):
+        return self.tool("create", {"path": str(self.repo.path / file), "file_text": content})
+
+    def edit(self, file, old, new):
+        return self.tool("edit", {"path": str(self.repo.path / file), "old_str": old, "new_str": new})
+
+    def patch(self, patch):
+        return self.tool("apply_patch", patch)
+
+    def ai_commit(self):
+        return self.user("/ai-commit message").assistant("SKILL TURN")
+
+
 class Repo:
     """A Git repository with the skill and the hooks installed."""
 
     def __init__(self, base: Path, hooks: bool = True, initial_commit: bool = True, client="claude"):
-        self.client, self.codex = client, base / "codex"
+        self.client, self.codex, self.copilot = client, base / "codex", base / "copilot"
         self.path, self.config, home = base / "app", base / "claude", base / "home"
         home.mkdir()
         self.path.mkdir()
         self.config.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE", "CODEX"))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE", "CODEX", "COPILOT"))}
         self.env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-                        CODEX_HOME=str(self.codex), CLAUDE_CONFIG_DIR=str(self.config), LC_ALL="C.UTF-8", TZ="UTC", PYTHONDONTWRITEBYTECODE="1")
+                        CODEX_HOME=str(self.codex), COPILOT_HOME=str(self.copilot), CLAUDE_CONFIG_DIR=str(self.config),
+                        LC_ALL="C.UTF-8", TZ="UTC", PYTHONDONTWRITEBYTECODE="1")
         # Stands in for the editor: replaces the first line of the message.
         self.editor = base / "editor.py"
         self.editor.write_text("import os, sys\n"
@@ -234,7 +314,7 @@ class Repo:
         editor = f'"{sys.executable}" "{self.editor}"' if subject else "true"
         return self.run("git", "commit", "-q", *args, GIT_EDITOR=editor, TEST_SUBJECT=subject or "", **kw)
 
-    def export(self, session: ClaudeSession | CodexSession | None = None, *args: str, **kw) -> str:
+    def export(self, session: ClaudeSession | CodexSession | CopilotSession | None = None, *args: str, **kw) -> str:
         """Run the script the way the skill does -> its output."""
         current = ["--session", session.name] if session else []
         client = session.client if session else self.client
@@ -242,8 +322,8 @@ class Repo:
 
     def session(self, name: str, cwd: Path | None = None, start: str = "2030-01-01T10:00:00",
                 client=None, **meta):
-        builder = CodexSession if (client or self.client) == "codex" else ClaudeSession
-        return builder(self, name, cwd or self.path, start, **meta)
+        builders = {"claude": ClaudeSession, "codex": CodexSession, "copilot": CopilotSession}
+        return builders[client or self.client](self, name, cwd or self.path, start, **meta)
 
     def write(self, file: str, content: str) -> None:
         (self.path / file).write_text(content, encoding="utf-8")

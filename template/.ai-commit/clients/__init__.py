@@ -2,6 +2,7 @@
 
   NAME, ASSISTANT       "Claude Code" (the program) and "Claude" (who speaks in the log)
   PROVIDER              key in pricing.json
+  PRICE_NOTE            what the cost is, for the log's footnote; {date} is the provider's as_of
   VERSION_FIELD         front matter field for the client version; also identifies the client's logs
   USED, IGNORED         the record types the reader handles, and those it skips on purpose
   INSIDE                nested objects whose fields matter, for check_formats.py
@@ -15,7 +16,8 @@
   read(path, paths, notes)                  -> entries (see below)
   subagents(s, children, ignored, notes)    -> entries of subagents active during session s
   usage(entries)                            -> {response id: token counts and model}
-  price(usage, rates)                       -> {category: USD per million tokens x tokens}, None if unknown
+  price(usage, pricing)                     -> {category: USD per million tokens x tokens}, None if unknown.
+      `pricing` is the provider's entry in pricing.json.
   edit_tracker(entries, root)               -> function(entry, files) that updates the AI's last file versions
   spoken(block, result, detail)             -> Markdown: a public message, a plan or an unanswered question from a tool
       call, otherwise "". Tool calls are not part of the log, so anything else in them is lost.
@@ -31,6 +33,6 @@ before Cleaner.entry() has masked the secrets. Whatever a reader leaves out goes
 
 A new client needs a module here, an entry in CLIENTS and in pricing.json, and its command in SKILL.md.
 """
-from . import claude, codex
+from . import claude, codex, copilot
 
-CLIENTS = {"claude": claude, "codex": codex}
+CLIENTS = {"claude": claude, "codex": codex, "copilot": copilot}

@@ -29,6 +29,7 @@ class SkillFileTest(unittest.TestCase):
     def test_every_client_passes_its_own_session(self):
         self.assertIn("--session ${CLAUDE_SESSION_ID} ", self.command("claude"))
         self.assertIn('--session "${CODEX_THREAD_ID:?', self.command("codex"))
+        self.assertIn('--session "${COPILOT_AGENT_SESSION_ID:?', self.command("copilot"))
 
     def test_options_exist(self):
         script = TEMPLATE / ".ai-commit/export_transcript.py"
@@ -49,7 +50,7 @@ class SkillFileTest(unittest.TestCase):
         self.assertIn("allow_implicit_invocation: false", policy)
 
     def test_unsupported_clients_stop(self):
-        self.assertRegex(self.text, r"GitHub Copilot, are not supported yet[^#]*\bstop\b")
+        self.assertRegex(self.text, r"Other clients are not supported[^#]*\bstop\b")
 
 
 if __name__ == "__main__":

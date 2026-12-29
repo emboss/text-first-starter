@@ -8,9 +8,8 @@ allowed-tools: Bash(python3 .ai-commit/export_transcript.py *)
 
 # Prepare an AI-documented commit
 
-Use this only when the user explicitly invokes it: `/ai-commit` in Claude Code, `$ai-commit` in Codex.
-Other clients, such as GitHub Copilot, are not supported yet: their conversations can't be exported.
-If you are running in one, say so and stop.
+Use this only when the user explicitly invokes it: `/ai-commit` in Claude Code and GitHub Copilot, `$ai-commit` in Codex.
+Other clients are not supported: their conversations can't be exported. If you are running in one, say so and stop.
 
 Arguments given: `$ARGUMENTS`
 (Claude Code fills this in. If you see the placeholder, take the arguments from the user's message.)
@@ -20,7 +19,8 @@ Arguments given: `$ARGUMENTS`
    - `none`, `minor` or `major`: the user's own assessment of how much they edited the AI's output. Pass it as `--human-edits <value>`.
      Without it, leave the option out; the edits are measured at commit time.
    - `current`: export only this session. Pass it as `--current-only`.
-   - `both`: include the sessions of both Claude Code and Codex. Pass it as `--both`. Do not combine with `current`.
+   - `both`: include the sessions of the other supported clients (Claude Code, Codex, GitHub Copilot) as well.
+     Pass it as `--both`. Do not combine with `current`.
 
    If there is a conflict or anything else, ask the user what they mean, then continue.
 
@@ -52,6 +52,16 @@ Arguments given: `$ARGUMENTS`
    Request escalated permissions for this command (`sandbox_permissions: "require_escalated"`) and give that reason.
    If they are denied, or it still reports that it cannot write, report that and stop.
    If `CODEX_THREAD_ID` is unavailable, stop and report that the current thread cannot be identified.
+
+   **GitHub Copilot** (agent sessions in VS Code and Copilot CLI):
+
+   ```
+   python3 .ai-commit/export_transcript.py --client copilot --session "${COPILOT_AGENT_SESSION_ID:?Missing Copilot session ID}" --slug <slug> [--human-edits <value>] [--current-only | --both]
+   ```
+
+   If `COPILOT_AGENT_SESSION_ID` is unavailable, as in the "Local" chat of VS Code, stop and report that this
+   conversation can't be exported. Don't look for a session ID elsewhere. If a sandbox blocks the export,
+   request permission to run it outside and give that reason.
 
    With `message`, keep the selected options, add `--message-stdin` and pass the proposal as a quoted heredoc:
 

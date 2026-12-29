@@ -12,6 +12,7 @@ from pathlib import Path
 from transcript import answers_text, parse_ts, type_name
 
 NAME, ASSISTANT, PROVIDER = "Codex", "Codex", "openai"
+PRICE_NOTE = "API list prices as of {date}; a subscription is billed differently"
 VERSION_FIELD = "codex_version"
 
 
@@ -648,8 +649,8 @@ def usage(entries):
             for e in entries if e["kind"] == "usage"}
 
 
-def price(m, rates):
-    rate = rates.get(m["model"])
+def price(m, pricing):
+    rate = pricing["models"].get(m["model"])
     # Rollouts don't report write lifetimes, so the rate cannot be inferred.
     if not rate or m["cache_write"] or m.get("aggregate"):
         return None

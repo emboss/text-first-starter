@@ -1,8 +1,9 @@
 # ai-commit
 
-A skill for [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex/) that documents the AI conversation behind a Git commit.
+A skill for [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/) and
+[GitHub Copilot](https://github.com/features/copilot) that documents the AI conversation behind a Git commit.
 
-`/ai-commit` (Claude Code) or `$ai-commit` (Codex) exports the conversation since the last committed log to a Markdown file, stages it and prepares a commit message that points to it.
+`/ai-commit` (Claude Code, Copilot) or `$ai-commit` (Codex) exports the conversation since the last committed log to a Markdown file, stages it and prepares a commit message that points to it.
 You review, write the message and commit. The skill itself never commits.
 
 ## Purpose
@@ -47,7 +48,7 @@ The saved plan tells you what was agreed upon. The conversation tells you how th
 
 ## Installation
 
-Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
+Requirements: Claude Code, local Codex or GitHub Copilot (agent sessions in VS Code, or Copilot CLI), Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
 
 1. Add the skill to your project as described in the [main README](../../../README.md), with or without Copier. It consists of:
 
@@ -73,15 +74,15 @@ Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library 
 
 ## Usage
 
-| Claude Code | Codex | Effect |
+| Claude Code, Copilot | Codex | Effect |
 |---|---|---|
 | `/ai-commit` | `$ai-commit` | You write the commit message |
 | `/ai-commit message` | `$ai-commit message` | Review a proposed message |
 | `/ai-commit minor` | `$ai-commit minor` | Declare your own assessment (`none`, `minor`, `major`) |
 | `/ai-commit current` | `$ai-commit current` | Export only this session |
-| `/ai-commit both` | `$ai-commit both` | Include both clients in a single log |
+| `/ai-commit both` | `$ai-commit both` | Include all supported clients in a single log |
 
-GitHub Copilot finds the skill as well, but its conversations can't be exported yet. The skill says so and stops.
+In the "Local" chat of VS Code, the skill says that the conversation can't be exported and stops.
 
 The default includes all eligible sessions of the invoking client in this repository. Combine options in any order,
 e.g. `$ai-commit message minor`. Choose at most one of `current` and `both`.
@@ -111,11 +112,14 @@ Paths are relative to a project that uses the skill. In this repository the file
 ### Maintenance
 
 - **Prices** are updated by hand in `.ai-commit/pricing.json`, with one block per provider, from the linked
-  [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and
-  [OpenAI](https://developers.openai.com/api/docs/pricing/) pages. Update the provider's `as_of` date.
+  [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing),
+  [OpenAI](https://developers.openai.com/api/docs/pricing/) and
+  [GitHub](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing) pages. Update the provider's `as_of` date.
+  Copilot records its charges itself, so GitHub's block only needs the price of an AI credit.
 - **Transcript formats** are internal and may change. The Codex reader follows the
   [rollout records](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs)
   and [persistence rules](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs).
+  The Copilot reader follows the session event schema of the Copilot SDK (`session-events.schema.json`).
   See [When a format changes](#when-a-format-changes).
 
 ### When a format changes
@@ -136,7 +140,7 @@ New fields are listed for information. The exit code is 1 if something needs att
 
 1. Get a record with all text masked: `python3 .ai-commit/check_formats.py --sample user_v2`.
    Field names are kept, so read it before you share or commit it.
-2. Use it to write a failing test in `test_claude.py` or `test_codex.py`.
+2. Use it to write a failing test in `test_claude.py`, `test_codex.py` or `test_copilot.py`.
 3. In the client's module in `.ai-commit/clients/`, handle the type and add it to `USED`, or add it to `IGNORED` if it is no conversation.
 4. Once the check has nothing else to complain about, accept the current fields with `--update` and commit `formats.json`.
 
@@ -145,7 +149,7 @@ New fields are listed for information. The exit code is 1 if something needs att
 1. Write a module in `.ai-commit/clients/`. The interface is described in [`__init__.py`](../../../template/.ai-commit/clients/__init__.py). Register it there in `CLIENTS`.
    Then run `check_formats.py --client <name>` until every type is either used or ignored, and `--update` to add it to `formats.json`.
 2. Add its provider with `source`, `as_of` and `models` to `pricing.json`, unless the provider is already there.
-3. Add its command with `--client <name>` to the export step in `SKILL.md`, and remove it from the unsupported clients there.
+3. Add its command with `--client <name>` to the export step in `SKILL.md`, and name it where the skill lists the clients.
 4. Add a session builder to `helpers.py` and concrete classes for the shared tests in `test_export.py`, `test_commit.py` and `test_formats.py`.
 
 The option `both` includes every registered client.
@@ -164,7 +168,7 @@ python3 -m unittest discover -s tests/skills/ai-commit -t tests
 ```
 
 They need only Python and Git, no API access or installed AI clients, and take about half a minute.
-Use `-k Codex` or `-k Claude` to select client-specific classes. Run them all to include mixed and shared tests.
+Use `-k Claude`, `-k Codex` or `-k Copilot` to select client-specific classes. Run them all to include mixed and shared tests.
 
 | File | Covers |
 |---|---|
@@ -172,16 +176,16 @@ Use `-k Codex` or `-k Claude` to select client-specific classes. Run them all to
 | `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models, layout of the price list |
 | `test_export.py` | What ends up in a log: prompts but no tool calls, several sessions, `current`, re-runs, dry run, a read-only `.git` |
 | `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
-| `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, plans and open questions, usage, subagents and recorded diffs |
+| `test_claude.py`, `test_codex.py`, `test_copilot.py` | Format-specific cases, decisions, plans and open questions, usage, subagents and recorded diffs |
 | `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
 | `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
 | `test_skill.py` | The commands in the skill file: script path, options, permission rule, no automatic start, unsupported clients |
-| `helpers.py` | The throwaway repository and synthetic session builders for both clients |
+| `helpers.py` | The throwaway repository and synthetic session builders for the clients |
 
 ### The throwaway repository
 
 The export and commit tests don't mock Git. Each one creates a temporary repository, installs the skill and the hooks from this project in it,
-writes fake session transcripts and makes real commits. Home directory, Git configuration and both client directories are temporary too,
+writes fake session transcripts and makes real commits. Home directory, Git configuration and the client directories are temporary too,
 so your own are neither read nor changed. Everything is deleted afterwards.
 
 To look at the generated logs and commits yourself, keep the repositories. Their paths are printed:
@@ -196,12 +200,12 @@ The fake transcripts can't reveal a change in a client's format. For that, run `
 
 ### Not covered
 
-Apart from the commands in the skill file, the tests start at the export script. Whether either client follows `SKILL.md`, e.g. handles the arguments correctly or writes a good proposal, has to be checked by hand.
+Apart from the commands in the skill file, the tests start at the export script. Whether a client follows `SKILL.md`, e.g. handles the arguments correctly or writes a good proposal, has to be checked by hand.
 
 ### Adding a test
 
-Add shared scenarios to the existing mixins in `test_export.py` and `test_commit.py`. Each has concrete Claude and Codex
-test classes. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
+Add shared scenarios to the existing mixins in `test_export.py` and `test_commit.py`. Each has concrete test classes
+per client. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
 A standalone case uses Claude by default. Set `client = "codex"` on the test class to switch.
 
 ```python

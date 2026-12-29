@@ -235,5 +235,9 @@ class CodexExportTest(ConversationTests, RedactionInLogTests, SessionsTests, Rer
     client = "codex"
 
 
+class CopilotExportTest(ConversationTests, RedactionInLogTests, SessionsTests, RerunTests, SetupTests, RepoTestCase):
+    client = "copilot"
+
+
 if __name__ == "__main__":
     unittest.main()

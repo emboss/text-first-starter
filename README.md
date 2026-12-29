@@ -29,7 +29,7 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 
 | Skill | What it does | Needs |
 |---|---|---|
-| [`ai-commit`](doc/skills/ai-commit/README.md) | Documents the AI conversation behind a commit | Python 3.9+, Git hooks. Claude Code or Codex |
+| [`ai-commit`](doc/skills/ai-commit/README.md) | Documents the AI conversation behind a commit | Python 3.9+, Git hooks. Claude Code, Codex or GitHub Copilot |
 | [`document-codebase`](doc/skills/document-codebase/README.md) | Writes `AGENTS.md` and documentation for existing code, with your help | – |
 | [`doc-gardening`](doc/skills/doc-gardening/README.md) | Finds documentation that no longer matches the code, and fixes what you approve | – |
 

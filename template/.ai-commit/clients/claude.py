@@ -10,6 +10,7 @@ from transcript import (TOKEN_FIELDS, answers_text, blocks, changed_lines, conte
                         parse_ts, text_of, type_name)
 
 NAME, ASSISTANT, PROVIDER = "Claude Code", "Claude", "anthropic"
+PRICE_NOTE = "API list prices as of {date}; a subscription is billed differently"
 VERSION_FIELD = "claude_code_version"
 SKILL_NAME = "ai-commit"
 
@@ -201,8 +202,8 @@ def usage(entries: list[dict]) -> dict[str, dict]:
     return per_msg
 
 
-def price(m: dict, rates: dict) -> dict[str, float] | None:
-    rate = rates.get(re.sub(r"(-\d{8})?(\[\w+\])?$", "", m["model"]))
+def price(m: dict, pricing: dict) -> dict[str, float] | None:
+    rate = pricing["models"].get(re.sub(r"(-\d{8})?(\[\w+\])?$", "", m["model"]))
     if not rate:
         return None
     factor = rate.get("fast_multiplier", 1) if m["fast"] else 1

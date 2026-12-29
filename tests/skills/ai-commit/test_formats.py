@@ -266,6 +266,35 @@ class CodexFormatTest(FormatTests, RepoTestCase):
         self.assertIn("notes: []", self.repo.log())
 
 
+class CopilotFormatTest(FormatTests, RepoTestCase):
+    client, name, version, unknown = "copilot", "GitHub Copilot", "1.0.0", "user.token_v2"
+
+    def add_unknown(self, s):
+        return s.add("user.token_v2", content=PRIVATE)
+
+    def path(self, s):
+        return s.path
+
+    def is_result(self, e):
+        return e["type"] == "tool.execution_complete"
+
+    def rename_usage(self, e):
+        if "usage" in e["data"]:
+            e["data"]["consumption"] = e["data"].pop("usage")
+
+    def break_reader(self, e):
+        if e["type"] == "session.start":
+            e["type"] = "session_start"
+
+    def test_unknown_sources_attachments_responses_and_reasons_are_named(self):
+        s = self.repo.session("a").user("Go").user("Spoken", source="voice").user("Look", attachments=[{"type": "video"}])
+        s.respond("ask_user", {}, {"responseKind": "hologram"}).add("abort", reason="bored").assistant("ok")
+        self.repo.export(s)
+        for name in ("user.message.source/voice", "user.message.attachments/video",
+                     "human_response.recorded.responseKind/hologram", "abort.reason/bored"):
+            self.assertIn(f"`{name}` (1×)", self.note(self.repo.log()))
+
+
 class MaskTest(unittest.TestCase):
     def test_structure_stays_and_content_goes(self):
         self.assertEqual(mask({

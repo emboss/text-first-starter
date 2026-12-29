@@ -9,8 +9,8 @@ This needs a rule in `AGENTS.md`. The one from [text-first-starter](https://gith
 
 ## Workflow
 
-1. Work with Claude Code, local Codex, or both.
-2. Run `/ai-commit` in Claude Code or `$ai-commit` in Codex as the last step before committing. It writes the log, stages it and prepares the commit message. It does not commit.
+1. Work with Claude Code, local Codex, GitHub Copilot (agent sessions in VS Code or Copilot CLI), or several of them.
+2. Run `/ai-commit` in Claude Code or GitHub Copilot, or `$ai-commit` in Codex, as the last step before committing. It writes the log, stages it and prepares the commit message. It does not commit.
 3. Skim the log for anything private. You can correct it by hand; the commit picks up your changes.
 4. Stage your code changes and run `git commit`. The editor opens with the prepared message.
 
@@ -20,7 +20,7 @@ This needs a rule in `AGENTS.md`. The one from [text-first-starter](https://gith
 | `message` | The invoking assistant proposes a full message: subject, goal, key decisions and dead ends. Edit it as you like, or save it as it is. |
 | `none`, `minor`, `major` | Your own assessment of how much you edited the AI's output. The measurement is recorded as well. |
 | `current` | Export only the current session and leave other sessions for a later commit. |
-| `both` | Export eligible Claude Code and Codex sessions together. |
+| `both` | Export eligible sessions of all supported clients together. |
 
 Arguments can be combined, e.g. `/ai-commit message minor` or `$ai-commit message minor`.
 The skill tells the exporter the client and session (`--client`, `--session`).
@@ -35,6 +35,9 @@ Manual changes to the old log are not carried over; a copy is kept in `.git/ai-l
 
 The export has to write to `.git`. Codex's sandbox keeps that folder read-only, so in Codex the skill asks for approval to run
 this one command outside the sandbox. Without write access the export stops before it changes anything.
+
+GitHub Copilot is supported where it runs as an agent session: the agent host in VS Code and Copilot CLI.
+The "Local" chat of VS Code stores its conversations elsewhere and can't be exported.
 
 ## One-time setup (per clone)
 
@@ -90,7 +93,7 @@ done
 Optional local files, never committed:
 
 - `.git/ai-log/redact.txt`: strings that must never appear in a log (client names, your username, internal hostnames), one per line. Lines starting with `#` are comments and mask nothing.
-- `.git/ai-log/ignore-sessions.txt`: session IDs to exclude, one per line. A bare ID applies to both clients. Use `claude:<id>` or `codex:<id>` to limit it to one.
+- `.git/ai-log/ignore-sessions.txt`: session IDs to exclude, one per line. A bare ID applies to all clients. Use `claude:<id>`, `codex:<id>` or `copilot:<id>` to limit it to one.
 
 Requirements: Python 3.9+ (standard library only) and Git.
 
@@ -102,13 +105,15 @@ all its earlier sessions here. The skill lists included sessions and skips the t
 The session you run the skill in is included even if it was started elsewhere, e.g. in a parent folder or another worktree.
 Later exports from other sessions don't look for it there.
 
-Use `both` only if you want to share conversation from both clients. In a combined export the session IDs are prefixed
-with `claude:` or `codex:`. One log can be pending at a time, even when switching clients.
+Use `both` only if you want to share conversation from several clients. In a combined export the session IDs are prefixed
+with `claude:`, `codex:` or `copilot:`. One log can be pending at a time, even when switching clients.
 
 Claude sessions live under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`). Codex reads local
-`rollout-*.jsonl` under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). Archived, compressed, cloud-only
-and unsaved conversations are outside this scope. For multiple rollouts of one thread only the latest is used.
-The reader uses recorded parent relationships to identify inherited history. A missing parent can leave duplicate entries.
+`rollout-*.jsonl` under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). Copilot sessions are read from
+`session-state/*/events.jsonl` under `$COPILOT_HOME` (default `~/.copilot`), and belong to the repository they started in.
+Archived, compressed, cloud-only and unsaved conversations are outside this scope. For multiple rollouts of one Codex thread
+only the latest is used. The Codex reader uses recorded parent relationships to identify inherited history.
+A missing parent can leave duplicate entries.
 
 After losing local state, the exporter uses the last commit adding a log for that client as a time cutoff.
 The front matter of the logs decides which client they belong to.
@@ -116,8 +121,8 @@ This fallback cannot recover local deferrals. Keep the local state private. It c
 
 ## What a log file contains
 
-- **YAML front matter** with machine-readable metadata: `sessions`, `clients`, models, `claude_code_version` and/or `codex_version`, effort, prompts,
-  decisions, tool calls, tokens, estimated cost and human edits.
+- **YAML front matter** with machine-readable metadata: `sessions`, `clients`, models, `claude_code_version`, `codex_version`
+  and/or `copilot_version`, effort, prompts, decisions, tool calls, tokens, estimated cost and human edits.
 - **Summary tables** with the same data for human readers.
 - **The conversation.** Recorded prompts and public replies appear in full, including prompts sent while the assistant was working.
   The user's other decisions are visible entries too: where recorded, answers to questions, approved and rejected plans,
@@ -138,6 +143,12 @@ and unavailable measurements are reported in notes. Entry types the exporter doe
 as are conversations that don't add up, e.g. replies without tokens. Both can mean that a client changed its format. Only explicitly recorded decisions are classified.
 Public messages Codex sent through a tool appear once, even when also recorded as ordinary replies.
 Answers to questions Codex asked while it kept working count as answers, not as prompts.
+
+The Copilot log follows what the chat window shows: your messages as displayed, without the context the client adds to them,
+and the names of attachments, but not their content. Messages added by skills, other agents or Autopilot are not yours and are left out.
+Questions and plan reviews count as your decision only if the transcript records that you answered them;
+without that record, the question is shown with the recorded result. Turns you removed with "rewind" or by editing an earlier message
+are gone from Copilot's transcript as well. A typed `/ai-commit` and the turns that run the skill are left out.
 
 "Prompts" counts what the user wrote to the assistant. Commands such as `/model`, shell commands (`!`) and interruptions appear in the log but are not counted.
 
@@ -160,8 +171,11 @@ e.g. in a reply that quotes the output of `ls -l`. Add such strings to `redact.t
 
 There is deliberately no grand total: it would mostly reflect the number of cache reads, i.e. the length of the conversation.
 
-The cost is an **estimate** from the API list prices in `.ai-commit/pricing.json`, which have to be updated by hand.
-It covers recorded tokens, including identifiable subagents active during the selected interval. Child conversations
+The cost is an **estimate**. For Claude Code and Codex it is calculated from the API list prices in `.ai-commit/pricing.json`,
+which have to be updated by hand. For GitHub Copilot it is the charge GitHub recorded for each request, in AI credits,
+converted with `ai_credit_usd` from that file. Credits included in a plan may mean that you pay nothing extra.
+A request without a complete recorded charge stays unpriced and the log names its model.
+The estimate covers recorded tokens, including identifiable subagents active during the selected interval. Child conversations
 are excluded. Missing links, activity outside that interval and unavailable child rollouts can leave subagent usage incomplete.
 Extra fees such as web searches are excluded. Subscription billing differs from API pricing.
 
@@ -193,6 +207,7 @@ Claude Code can provide the original text for Write and Edit operations. Codex r
 for files it creates; later updates and moves are followed by applying the recorded diffs. Files that existed before can't be compared.
 If a diff is incomplete or a hunk matches more than one place, the file counts as "not compared" even if
 one match is at the recorded line number.
+Copilot records only what it changed: like Codex, only files it created can be followed, through its edits and patches.
 The exporter never uses the working tree to guess the AI's version.
 
 If that gives a wrong picture, pass your own assessment. It is then marked as `declared`, next to the measurement.

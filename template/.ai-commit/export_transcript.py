@@ -17,7 +17,7 @@ Local files, never committed:
   $GIT_COMMON_DIR/ai-log/redact.txt          optional: literal strings to mask, one per line
   $GIT_COMMON_DIR/ai-log/ignore-sessions.txt optional: session ids never to export, one per line
 
-The clients (Claude Code, Codex) are described in clients/__init__.py.
+The clients (Claude Code, Codex, GitHub Copilot) are described in clients/__init__.py.
 
 Only the Python standard library is used.
 """
@@ -281,11 +281,11 @@ def load_pricing() -> dict:
 
 
 def estimate_cost(usage: dict, pricing: dict) -> tuple[dict[str, float], list[str]]:
-    """USD per token category at API list prices, and the models without a price."""
+    """USD per token category, and the models without a price."""
     cost, unknown = {k: 0.0 for k in TOKEN_FIELDS}, set()
     for m in usage.values():
         client = CLIENTS[m["client"]]
-        usd = client.price(m, pricing[client.PROVIDER]["models"])
+        usd = client.price(m, pricing[client.PROVIDER])
         if usd is None:
             unknown.add(m["model"])
             continue
@@ -295,6 +295,19 @@ def estimate_cost(usage: dict, pricing: dict) -> tuple[dict[str, float], list[st
 
 
 # ----------------------------------------------------------------- human edits
+
+def cost_footnote(clients: list[str], pricing: dict) -> str:
+    """What the estimate is based on. It differs between clients."""
+    notes: dict[str, list[str]] = {}
+    for c in clients:
+        notes.setdefault(CLIENTS[c].PRICE_NOTE, []).append(c)
+    texts = []
+    for note, names in notes.items():
+        date = ", ".join(dict.fromkeys(pricing[CLIENTS[c].PROVIDER]["as_of"] for c in names))
+        prefix = f"{', '.join(CLIENTS[c].NAME for c in names)}: " if len(notes) > 1 else ""
+        texts.append(prefix + note.format(date=date) + ".")
+    return " ".join(texts)
+
 
 def plural(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
@@ -770,7 +783,7 @@ def main() -> None:
         *(f"| {label} | {format(tokens[k], ',') if usage else 'unknown'} | "
           f"{'$' + format(cost[k], '.2f') if priced else 'unknown'} |" for k, label in TOKEN_LABELS.items()),
         "",
-        f"<sub>Known subagents included. API list prices as of {pricing_date}; a subscription is billed differently.</sub>",
+        f"<sub>Known subagents included. {cost_footnote(clients, pricing)}</sub>",
         "",
         *(f"> {note}\n" for note in notes),
         "## Conversation",
