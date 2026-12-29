@@ -2,7 +2,7 @@
 
 import json
 
-from helpers import RepoTestCase
+from .helpers import RepoTestCase
 
 
 class MixedTest(RepoTestCase):

@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 
-from helpers import EXPORT, RepoTestCase
+from .helpers import EXPORT, RepoTestCase
 from clients.codex import patched
 
 

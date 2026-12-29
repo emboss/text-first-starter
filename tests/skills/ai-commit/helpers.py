@@ -19,8 +19,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parent.parent
-SCRIPTS = PROJECT / ".ai-commit"
+PROJECT = Path(__file__).resolve().parents[3]
+TEMPLATE = PROJECT / "template"
+SCRIPTS = TEMPLATE / ".ai-commit"
 EXPORT = ".ai-commit/export_transcript.py"
 
 sys.dont_write_bytecode = True
@@ -189,12 +190,14 @@ class Repo:
                                "lines = open(sys.argv[1], encoding='utf-8').read().split('\\n')\n"
                                "lines[0] = os.environ['TEST_SUBJECT']\n"
                                "open(sys.argv[1], 'w', encoding='utf-8').write('\\n'.join(lines))\n", encoding="utf-8")
-        no_cache = shutil.ignore_patterns("__pycache__")
-        for folder in (".ai-commit", ".claude/skills/ai-commit", ".agents/skills/ai-commit", ".githooks"):
-            shutil.copytree(PROJECT / folder, self.path / folder, ignore=no_cache)
-        (self.path / "doc/ai-log").mkdir(parents=True)
-        shutil.copy(PROJECT / "doc/ai-log/README.md", self.path / "doc/ai-log")
-        shutil.copy(PROJECT / ".gitattributes", self.path)
+        for path in (".ai-commit", ".agents/skills/ai-commit", ".claude/skills/ai-commit", ".githooks",
+                     "doc/ai-log/README.md", ".gitattributes"):
+            source, target = TEMPLATE / path, self.path / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir() and not source.is_symlink():
+                shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                shutil.copy2(source, target, follow_symlinks=False)
 
         self.git("init", "-q")
         self.git("config", "user.name", "Test")

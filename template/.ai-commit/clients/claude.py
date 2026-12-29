@@ -14,7 +14,8 @@ VERSION_FIELD = "claude_code_version"
 SKILL_NAME = "ai-commit"
 
 
-# What transcripts consist of, see "When a format changes" in README.md.
+# What transcripts consist of, see "When a format changes" in
+# https://github.com/emboss/text-first-starter/blob/main/doc/skills/ai-commit/README.md
 USED = frozenset(("user", "assistant", "attachment/queued_command", "system/compact_boundary"))
 IGNORED = frozenset((
     # Bookkeeping without conversation. "summary" and "progress" come from older versions.

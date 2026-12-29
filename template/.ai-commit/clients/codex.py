@@ -14,7 +14,9 @@ NAME, ASSISTANT, PROVIDER = "Codex", "Codex", "openai"
 VERSION_FIELD = "codex_version"
 
 
-# What rollouts consist of, see "When a format changes" in README.md. "item/" stands for completed items.
+# What rollouts consist of, see "When a format changes" in
+# https://github.com/emboss/text-first-starter/blob/main/doc/skills/ai-commit/README.md
+# "item/" stands for completed items.
 USED = frozenset((
     "session_meta", "turn_context", "token_usage_record", "compacted",
     *("event_msg/" + t for t in ("user_message", "agent_message", "token_count", "patch_apply_end", "turn_aborted",

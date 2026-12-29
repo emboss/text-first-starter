@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 
-from helpers import EXPORT, PROJECT, RepoTestCase
+from .helpers import EXPORT, TEMPLATE, RepoTestCase
 from check_formats import mask
 from clients import CLIENTS
 from transcript import type_name
@@ -19,7 +19,7 @@ class ReaderRulesTest(unittest.TestCase):
             self.assertFalse(module.USED & module.IGNORED, client)
 
     def test_snapshot_only_describes_types_the_readers_use(self):
-        snapshot = json.loads((PROJECT / ".ai-commit/formats.json").read_text(encoding="utf-8"))
+        snapshot = json.loads((TEMPLATE / ".ai-commit/formats.json").read_text(encoding="utf-8"))
         self.assertEqual(set(snapshot), set(CLIENTS))
         for client, known in snapshot.items():
             self.assertLessEqual(set(known["types"]), CLIENTS[client].USED)

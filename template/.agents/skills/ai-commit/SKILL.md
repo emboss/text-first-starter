@@ -8,14 +8,19 @@ allowed-tools: Bash(python3 .ai-commit/export_transcript.py *)
 
 # Prepare an AI-documented commit
 
+Use this only when the user explicitly invokes it: `/ai-commit` in Claude Code, `$ai-commit` in Codex.
+Other clients, such as GitHub Copilot, are not supported yet: their conversations can't be exported.
+If you are running in one, say so and stop.
+
 Arguments given: `$ARGUMENTS`
+(Claude Code fills this in. If you see the placeholder, take the arguments from the user's message.)
 
 1. **Arguments.** All are optional and can come in any order:
    - `message`: propose a full commit message (step 3). Without it, do not propose one, not even in your reply.
    - `none`, `minor` or `major`: the user's own assessment of how much they edited the AI's output. Pass it as `--human-edits <value>`.
      Without it, leave the option out; the edits are measured at commit time.
    - `current`: export only this session. Pass it as `--current-only`.
-   - `both`: include Codex sessions as well as Claude Code. Pass it as `--both`. Do not combine with `current`.
+   - `both`: include the sessions of both Claude Code and Codex. Pass it as `--both`. Do not combine with `current`.
 
    If there is a conflict or anything else, ask the user what they mean, then continue.
 
@@ -29,16 +34,29 @@ Arguments given: `$ARGUMENTS`
      `Dead ends:` what was tried and dropped, and why. Leave out a paragraph that has nothing to say.
    - Only state what the conversation shows. No attribution, Markdown headings or trailers; the script adds the trailers.
 
-4. **Run the export** from the repository root, exactly once:
+4. **Run the export** from the repository root, exactly once, with the command for the client you are running in.
+
+   **Claude Code:**
 
    ```
    python3 .ai-commit/export_transcript.py --client claude --session ${CLAUDE_SESSION_ID} --slug <slug> [--human-edits <value>] [--current-only | --both]
    ```
 
-   With `message`, keep the selected options, add `--message-stdin` and pass the proposal as a heredoc:
+   **Codex:**
 
    ```
-   python3 .ai-commit/export_transcript.py --client claude --session ${CLAUDE_SESSION_ID} --slug <slug> --message-stdin <<'COMMIT_MESSAGE'
+   python3 .ai-commit/export_transcript.py --client codex --session "${CODEX_THREAD_ID:?Missing Codex thread ID}" --slug <slug> [--human-edits <value>] [--current-only | --both]
+   ```
+
+   In Codex, the export reads this thread's rollout and writes to `.git`, which the workspace sandbox keeps read-only.
+   Request escalated permissions for this command (`sandbox_permissions: "require_escalated"`) and give that reason.
+   If they are denied, or it still reports that it cannot write, report that and stop.
+   If `CODEX_THREAD_ID` is unavailable, stop and report that the current thread cannot be identified.
+
+   With `message`, keep the selected options, add `--message-stdin` and pass the proposal as a quoted heredoc:
+
+   ```
+   <command> --message-stdin <<'COMMIT_MESSAGE'
    <subject>
 
    <body>
@@ -47,7 +65,7 @@ Arguments given: `$ARGUMENTS`
 
 5. **Report** briefly, from the script output: the log file, estimated cost, output tokens and number of redactions.
    - If the log contains more than one session, list them and point out any that look unrelated to this work.
-     `/ai-commit current` leaves the others for a later commit.
+     The argument `current` leaves the others for a later commit.
    - Pass on every warning and note the script printed.
    - Tell the user to skim the log for private content, stage their code changes and run `git commit`.
      The editor opens with the prepared message.
@@ -55,5 +73,6 @@ Arguments given: `$ARGUMENTS`
 ## Rules
 
 - Do **not** run `git commit`, and do not edit the log file.
+- Do not read transcripts or the state in `.git` yourself.
 - Do not stage anything else; staging the code changes is the user's decision.
-- If the script prints "Nothing to export", say so and stop.
+- If the script prints "Nothing to export" or fails, say so and stop.

@@ -1,0 +1,14 @@
+# Changelog
+
+Copier updates projects to the latest version listed here. Steps you have to do yourself are marked with **To do**.
+
+## 0.1.0 – unreleased
+
+First version as `text-first-starter`. Before, this repo contained only the skill `ai-commit`.
+
+- Starter files: `AGENTS.md`, `README.md` and `doc/README.md`
+- Copier can create projects, add the files to existing ones and update them
+- `ai-commit`: one skill file for all clients instead of one each for Claude Code and Codex. In GitHub Copilot, it says that it isn't supported and stops
+
+**To do** if you copied `ai-commit` into a project before: delete `.claude/skills/ai-commit/`, then add the skill again as described in the
+[README](README.md#existing-project). Logs and local state are kept.

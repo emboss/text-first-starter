@@ -1,0 +1,79 @@
+# Copies the files in template/ into a project and updates them later, see README.md.
+# Copier is optional: template/ contains plain files that can be copied by hand as well.
+# Don't add _tasks or _migrations. They would run code on the user's machine and require --trust.
+
+_min_copier_version: "9.11.2"
+_subdirectory: template
+_preserve_symlinks: true
+
+# --- Questions ---
+
+starter_files:
+  type: bool
+  default: true
+  help: Add starter files (AGENTS.md, README.md, doc/README.md)? Files you already have are kept.
+
+skills:
+  type: str
+  multiselect: true
+  help: Which skills do you want?
+  choices:
+    "ai-commit: document the AI conversation behind a commit (needs Python 3.9+)": ai-commit
+  default: "[ai-commit]"
+
+claude_links:
+  type: bool
+  default: true
+  help: Link the skills in .claude/skills/ for Claude Code? Answer no if .claude/skills is itself a link to .agents/skills.
+  when: "{{ skills | length > 0 }}"
+
+# --- Who owns which file ---
+
+# Belongs to the project: added if missing, never replaced.
+_skip_if_exists:
+  - /AGENTS.md
+  - /README.md
+  - /doc/README.md
+  - /.gitattributes
+
+_exclude:
+  - .git
+  - __pycache__
+  - "*.py[co]"
+  - .DS_Store
+  # Belongs to the project: updates leave it alone.
+  - "{% if _copier_operation == 'update' or not starter_files %}/AGENTS.md{% endif %}"
+  - "{% if _copier_operation == 'update' or not starter_files %}/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' or not starter_files %}/doc/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' or 'ai-commit' not in skills %}/.gitattributes{% endif %}"
+  - "{% if not claude_links %}/.claude/skills{% endif %}"
+  # Skills that were not selected, with everything they need.
+  - "{% if 'ai-commit' not in skills %}/.agents/skills/ai-commit{% endif %}"
+  - "{% if 'ai-commit' not in skills %}/.claude/skills/ai-commit{% endif %}"
+  - "{% if 'ai-commit' not in skills %}/.ai-commit{% endif %}"
+  - "{% if 'ai-commit' not in skills %}/.githooks{% endif %}"
+  - "{% if 'ai-commit' not in skills %}/doc/ai-log{% endif %}"
+
+# --- What is left to do by hand ---
+
+_message_after_copy: |
+
+  Done. Next steps:
+  {% if starter_files %}
+  - Fill in AGENTS.md. Starter files you already had were not changed.
+  {%- endif %}
+  - If you have a CLAUDE.md, add the line "@AGENTS.md" to it. Otherwise Claude Code doesn't read AGENTS.md.
+  {%- if 'ai-commit' in skills %}
+  - Activate the Git hooks of ai-commit, once per clone (in a new project after "git init"):
+        git config core.hooksPath .githooks
+    Git then ignores .git/hooks/ and the hooks of tools such as Husky. If you use any, combine them first.
+  - If you already had a .gitattributes, add this line to it:
+        doc/ai-log/[0-9]*.md linguist-generated=true
+  {%- endif %}
+  - Commit everything, including .copier-answers.yml. "copier update" needs it.
+
+_message_after_update: |
+
+  Updated. Look for conflict markers, then review the changes with "git diff" and commit them.
+  Changes that need your attention are listed in
+  https://github.com/emboss/text-first-starter/blob/main/CHANGELOG.md

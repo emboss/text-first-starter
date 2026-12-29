@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-import helpers  # noqa: F401  (makes the skill's scripts importable)
+from . import helpers  # noqa: F401  (makes the scripts importable)
 from export_transcript import Cleaner
 
 SECRET = "hunter2secret"

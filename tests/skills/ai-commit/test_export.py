@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from helpers import EXPORT, PROJECT, RepoTestCase
+from .helpers import EXPORT, RepoTestCase
 from clients import CLIENTS
 
 SECRET = "hunter2secret"

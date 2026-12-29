@@ -270,7 +270,7 @@ def report(modules: dict, jobs: dict, update: bool) -> int:
         SNAPSHOT.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
         print(f"Updated {SNAPSHOT.name}")
     if attention:
-        print("What to do: see \"When a format changes\" in README.md")
+        print("What to do: https://github.com/emboss/text-first-starter/blob/main/doc/skills/ai-commit/README.md#when-a-format-changes")
     return int(attention)
 
 

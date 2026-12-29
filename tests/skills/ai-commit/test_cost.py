@@ -2,7 +2,7 @@
 
 import unittest
 
-import helpers  # noqa: F401
+from . import helpers  # noqa: F401  (makes the scripts importable)
 from clients import CLIENTS
 from export_transcript import estimate_cost, load_pricing, sum_tokens
 from clients.claude import usage

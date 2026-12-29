@@ -1,192 +1,144 @@
-# ai-commit
+# text-first-starter
 
-A skill for [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex/) that documents the AI conversation behind a Git commit.
+The files I start a [Text-First](https://textfirst.dev/) project with: an `AGENTS.md`, a place for documentation,
+and a few skills for Claude Code, Codex and GitHub Copilot. Use it for a new project or add it to an existing one.
 
-`/ai-commit` (Claude Code) or `$ai-commit` (Codex) exports the conversation since the last committed log to a Markdown file, stages it and prepares a commit message that points to it.
-You review, write the message and commit. The skill itself never commits.
+## You don't need this repo
 
-## Purpose
+Text-First is a way of working with AI: discuss, design and plan in plain Markdown, and keep that text next to the code.
+It needs no framework, no tool and no download. **Create an `AGENTS.md`, write down how you work, and you have started.**
 
-A diff shows what changed, but not how it came about. With AI-assisted development, the prompts, the decisions and the dead ends
-are often the more instructive part. This skill makes them part of the project history:
+This repo only saves you some typing. Everything it adds to your project is a normal file that belongs to you:
+change it, delete it, or never update it. Your project doesn't depend on this repo afterwards.
 
-- **Transparent:** readers can follow the recorded dialogue behind every commit: prompts, replies, your decisions,
-  the model, tokens, estimated cost, and how much was edited by hand.
-- **Little overhead:** one command before you commit. Everything except the optional message proposal is done by a script, not by the model.
-- **You stay in charge:** the commit message is yours. Nothing is committed until you have had the chance to review the log.
+To learn about the idea, read [the article](https://martinbosslet.dev/en/blog/2026/text-first/)
+or follow [the demo](https://github.com/emboss/text-first-demo), a small API built this way step by step.
 
-A resulting commit message:
+## What you get
 
-```
-Add undo for the last move
-
-Players asked for a way back after a wrong click.
-
-AI-Transcript: doc/ai-log/2026-11-14-1834-add-undo.md
-AI-Session: 3f2c1d8e-…
-AI-Client: Claude Code
-AI-Model: claude-opus-5-6
-AI-Effort: high
-AI-Prompts: 4
-AI-Tokens: output 23456, input 12345, cache-write 100000, cache-read 1098766
-AI-Cost-Estimate: 1.54 USD
-Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
-```
-
-## Installation
-
-Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
-
-1. Copy these into the root of your repository:
-
-   | Path | Purpose |
-   |---|---|
-   | `.ai-commit/` | The scripts, shared by all clients |
-   | `.claude/skills/ai-commit/` | The skill for Claude Code, if you use it |
-   | `.agents/skills/ai-commit/` | The skill for Codex, if you use it |
-   | `.githooks/` | Git hooks that insert the message and measure human edits |
-   | `doc/ai-log/README.md` | Explains the logs to readers of your repository |
-   | `.gitattributes` | Collapses the logs in diffs on GitHub. If you already have this file, add the line to it |
-
-   If you are updating from a version with `.claude/skills/ai-commit/scripts/`, delete that folder and replace `.githooks/` as well.
-
-2. Activate the hooks, once per clone:
-
-   ```bash
-   git config core.hooksPath .githooks
-   ```
-
-   Git then ignores `.git/hooks/`. If you already use hooks there or through another tool, combine them first.
-
-## Usage
-
-| Claude Code | Codex | Effect |
-|---|---|---|
-| `/ai-commit` | `$ai-commit` | You write the commit message |
-| `/ai-commit message` | `$ai-commit message` | Review a proposed message |
-| `/ai-commit minor` | `$ai-commit minor` | Declare your own assessment (`none`, `minor`, `major`) |
-| `/ai-commit current` | `$ai-commit current` | Export only this session |
-| `/ai-commit both` | `$ai-commit both` | Include both clients in a single log |
-
-The default includes all eligible sessions of the invoking client in this repository. Combine options in any order,
-e.g. `$ai-commit message minor`. Choose at most one of `current` and `both`.
-
-Codex asks for approval to run the export outside its sandbox, because the sandbox keeps `.git` read-only.
-
-Then skim the log, stage your code and run `git commit`.
-
-**Before you publish a log, read it.** Common secret formats are masked, but that is a safety net, not a guarantee.
-The first log for each client can include earlier sessions in the repository.
-
-[The log guide](doc/ai-log/README.md) explains the arguments, metadata, redaction, costs and limits of human edit measurement.
-
-## How it works
-
-1. The [Claude skill](.claude/skills/ai-commit/SKILL.md) or [Codex skill](.agents/skills/ai-commit/SKILL.md)
-   picks a slug, optionally drafts a message and invokes the same Python exporter.
-2. [`.ai-commit/export_transcript.py`](.ai-commit/export_transcript.py) selects new conversation, masks secrets,
-   renders and stages one log, and saves the prepared message locally. Each skill passes its client and session,
-   e.g. `--client codex --session "$CODEX_THREAD_ID"`. Options `--current-only` and `--both` correspond to the table above.
-   Everything specific to a client is in its module in [`.ai-commit/clients/`](.ai-commit/clients/).
-3. At commit time the hooks in `.githooks/` call `commit_hooks.py` to compare staged files with known AI edits,
-   insert the message and trailers, and require a subject. The AI is named in `AI-Model`, never as a co-author.
-
-### Maintenance
-
-- **Prices** are updated by hand in `.ai-commit/pricing.json`, with one block per provider, from the linked
-  [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and
-  [OpenAI](https://developers.openai.com/api/docs/pricing/) pages. Update the provider's `as_of` date.
-- **Transcript formats** are internal and may change. The Codex reader follows the
-  [rollout records](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs)
-  and [persistence rules](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs).
-  See [When a format changes](#when-a-format-changes).
-
-### When a format changes
-
-Every export checks what it reads. It names entry types that a reader has no rule for, e.g.
-`` Unknown Claude Code entries were left out: `user_v2` (12×), version 2.1.400. ``, and reports conversations that don't add up:
-replies without tokens or prompts, tool calls without results. These notes are printed and also written to the log.
-
-For details, or after a client update, check all your local transcripts at once:
-
-```bash
-python3 .ai-commit/check_formats.py
-```
-
-It reads the transcripts of **all your projects** on this machine and prints only names, counts and versions, never conversation.
-It reports unknown types, fields that disappeared or changed compared with `formats.json`, and sessions that can't be read or don't add up.
-New fields are listed for information. The exit code is 1 if something needs attention. To adapt a reader:
-
-1. Get a record with all text masked: `python3 .ai-commit/check_formats.py --sample user_v2`.
-   Field names are kept, so read it before you share or commit it.
-2. Use it to write a failing test in `test_claude.py` or `test_codex.py`.
-3. In the client's module in `.ai-commit/clients/`, handle the type and add it to `USED`, or add it to `IGNORED` if it is no conversation.
-4. Once the check has nothing else to complain about, accept the current fields with `--update` and commit `formats.json`.
-
-### Adding a client
-
-1. Write a module in `.ai-commit/clients/`. The interface is described in [`__init__.py`](.ai-commit/clients/__init__.py). Register it there in `CLIENTS`.
-   Then run `check_formats.py --client <name>` until every type is either used or ignored, and `--update` to add it to `formats.json`.
-2. Add its provider with `source`, `as_of` and `models` to `pricing.json`, unless the provider is already there.
-3. Add a skill file that runs the export with `--client <name>` and list it in `tests/test_skills.py`.
-4. Add a session builder to `tests/helpers.py` and concrete classes for the shared tests in `test_export.py`, `test_commit.py` and `test_formats.py`.
-
-The option `both` includes every registered client.
-
-## Tests
-
-```bash
-python3 -m unittest discover -s tests
-```
-
-The suite needs only Python and Git, no API access or installed AI clients. It takes about a minute.
-Use `-k Codex` or `-k Claude` to select client-specific classes. Run the full suite to include mixed and shared tests.
-
-| File | Covers |
+| Files | Purpose |
 |---|---|
-| `test_redaction.py` | Secret formats that must be masked, ordinary code that must stay unchanged, paths, control characters |
-| `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models, layout of the price list |
-| `test_export.py` | What ends up in a log: prompts, several sessions, `current`, re-runs, dry run, a read-only `.git` |
-| `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
-| `test_claude.py`, `test_codex.py` | Format-specific cases, decisions, usage, subagents and recorded diffs |
-| `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
-| `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
-| `test_skills.py` | The commands in the skill files: script path, options, permission rule, no automatic start |
-| `helpers.py` | The throwaway repository and synthetic session builders for both clients |
+| [`AGENTS.md`](template/AGENTS.md) | The briefing for people and AI, with sections to fill in |
+| [`README.md`](template/README.md) | A stub for your own |
+| [`doc/README.md`](template/doc/README.md) | What to keep from each phase |
+| `.agents/skills/` | The skills |
+| `.claude/skills/` | Links to them, because Claude Code looks for skills there |
 
-### The throwaway repository
+| Skill | What it does | Needs |
+|---|---|---|
+| [`ai-commit`](doc/skills/ai-commit/README.md) | Documents the AI conversation behind a commit | Python 3.9+, Git hooks. Claude Code or Codex |
 
-The export and commit tests don't mock Git. Each one creates a temporary repository, installs the skill and the hooks from this project in it,
-writes fake session transcripts and makes real commits. Home directory, Git configuration and both client directories are temporary too,
-so your own are neither read nor changed. Everything is deleted afterwards.
+You can take only the starter files, only the skills, or both.
 
-To look at the generated logs and commits yourself, keep the repositories. Their paths are printed:
+## New project
+
+With [Copier](https://copier.readthedocs.io), here run through [uv](https://docs.astral.sh/uv/) so that you don't have to install it:
 
 ```bash
-AI_COMMIT_KEEP=1 python3 -m unittest discover -s tests -k test_proposal_can_be_accepted
+uvx copier copy gh:emboss/text-first-starter my-project
+cd my-project
+git init
 ```
 
-### Test with your own transcripts
+Copier asks what you want, copies the files and prints what is left to do. It runs no code from this repo.
 
-The fake transcripts can't reveal a change in a client's format. For that, run `check_formats.py`, see [When a format changes](#when-a-format-changes).
+**Without Copier**, copy the folder [`template/`](template/):
 
-### Not covered
-
-Apart from the commands in the skill files, the tests start at the export script. Whether either client follows `SKILL.md`, e.g. handles the arguments correctly or writes a good proposal, has to be checked by hand.
-
-### Adding a test
-
-Add shared scenarios to the existing mixins in `test_export.py` and `test_commit.py`. Each has concrete Claude and Codex
-test classes. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
-A standalone case uses Claude by default. Set `client = "codex"` on the test class to switch.
-
-```python
-class MyTest(RepoTestCase):
-    def test_something(self):
-        session = self.repo.session("a").user("A prompt").write("a.txt", "from AI\n")
-        self.repo.write("a.txt", "changed by hand\n")
-        self.repo.export(session)
-        self.repo.git("add", "-A")
-        self.repo.commit(subject="My commit")
-        self.assertIn("minor", self.repo.trailer("Human-Edits")[0])
+```bash
+git clone --depth 1 https://github.com/emboss/text-first-starter /tmp/text-first-starter
+mkdir my-project
+cp -RP /tmp/text-first-starter/template/. my-project/
+rm my-project/*_copier_conf*          # only Copier needs this file
 ```
+
+Then fill in `AGENTS.md` and delete what you don't need. If you use `ai-commit`, [activate its hooks](doc/skills/ai-commit/README.md#installation).
+
+## Existing project
+
+Start with a clean working tree, so that you can review everything with `git diff` and undo it. Then run the same command inside your project:
+
+```bash
+cd my-project
+uvx copier copy gh:emboss/text-first-starter .
+```
+
+Without Copier, use the commands above with `cp -RPn`, which doesn't overwrite existing files.
+
+Your own `AGENTS.md`, `README.md`, `doc/README.md` and `.gitattributes` are kept. Copier asks before it replaces any other file.
+Some things you have to combine yourself:
+
+- **`CLAUDE.md`:** if you have one, add the line `@AGENTS.md` to it. Otherwise Claude Code reads only `CLAUDE.md`.
+- **`.claude/skills` as a link to `.agents/skills`**, as in the demo: answer no when Copier asks about links for Claude Code.
+  If you copy by hand, `cp` reports an error for this folder, which you can ignore. The skills are found through your link.
+- **Git hooks and `.gitattributes`:** needed by `ai-commit`, see [its installation](doc/skills/ai-commit/README.md#installation).
+
+What an existing project usually lacks is the text itself. Let the AI describe *how* the code works,
+and add the *why* yourself: it isn't in the code. Begin with `AGENTS.md` and the part you are working on.
+
+## Getting updates
+
+Updates are optional. If you used Copier and committed `.copier-answers.yml`, run this on a clean working tree:
+
+```bash
+uvx copier update
+```
+
+This brings your project to the latest [release](CHANGELOG.md). Copier asks its questions again with your previous answers filled in,
+so this is also how you add a new skill or remove one.
+
+| Files | What an update does |
+|---|---|
+| `AGENTS.md`, `README.md`, `doc/README.md`, `.gitattributes` | Nothing. They are yours |
+| Skills, `.ai-commit/`, `.githooks/`, `doc/ai-log/README.md` | Applies the changes and keeps your own. Conflicts are marked in the file as in a Git merge |
+
+Review the result with `git diff` and commit it.
+
+**Without Copier**, fetch the current version of this repo and copy the folders of the skills you use again, e.g. `.agents/skills/ai-commit/`.
+This replaces your own changes to them, so check `git diff` before you commit. Each skill's documentation lists the files that belong to it.
+
+## Where other things go
+
+The template leaves these out on purpose. Add them when you need them:
+
+| | Claude Code | Codex | GitHub Copilot |
+|---|---|---|---|
+| Rules for the project | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
+| Rules for this client only | `CLAUDE.md`, starting with `@AGENTS.md` | – | `.github/copilot-instructions.md` |
+| Skills | `.claude/skills/`, linked to `.agents/skills/` | `.agents/skills/` | `.agents/skills/` |
+| Custom agents | `.claude/agents/` | | `.github/agents/` |
+
+Claude Code reads `AGENTS.md` by itself since version 2.1.277, but only if there is no `CLAUDE.md`.
+
+To add your own skill, create `.agents/skills/my-skill/SKILL.md` and link it for Claude Code:
+
+```bash
+ln -s ../../.agents/skills/my-skill .claude/skills/my-skill
+```
+
+On Windows, Git creates links only if `core.symlinks` is enabled. Otherwise, copy the skill folders to `.claude/skills/`.
+
+## Working on this repo
+
+| Path | Content |
+|---|---|
+| `template/` | Everything a project receives. Edit the files here |
+| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/` | Links into `template/`, because this repo uses its own skills |
+| `copier.yml` | Copier's questions, and which files belong to the project |
+| `doc/skills/<skill>/README.md` | Documentation of each skill |
+| `tests/` | Tests of the starter itself. Those of a skill are in `tests/skills/<skill>/` |
+
+```bash
+python3 -m unittest discover -s tests                                # everything
+python3 -m unittest discover -s tests/skills/ai-commit -t tests      # one skill
+```
+
+The tests need Python 3.9+ and Git. Those that create and update projects are skipped unless the command `copier` is installed.
+
+**To add a skill,** create it in `template/.agents/skills/`, link it in `template/.claude/skills/` and in both skill folders at the root,
+add it to `copier.yml`, document it in `doc/skills/<skill>/README.md` and list it above. `tests/test_layout.py` checks all of this.
+
+**To release,** update `CHANGELOG.md` and tag the commit, e.g. `v0.1.0`. Copier always uses the latest tag, so untagged changes don't reach anyone.
+
+## License
+
+[MIT](LICENSE)

@@ -4,7 +4,7 @@ import json
 import re
 import unittest
 
-from helpers import PROJECT, RepoTestCase
+from .helpers import TEMPLATE, RepoTestCase
 
 PROPOSAL = """Add the second thing
 
@@ -136,7 +136,7 @@ Human-Edits: unspecified (measured: no staged file to compare with AI edits)""")
     def test_query_from_the_readme(self):
         self.repo.export(self.session)
         self.repo.commit(subject="With log")
-        readme = (PROJECT / "doc/ai-log/README.md").read_text(encoding="utf-8")
+        readme = (TEMPLATE / "doc/ai-log/README.md").read_text(encoding="utf-8")
         format_ = re.search(r"git log --format='([^']*AI-Cost-Estimate[^']*)'", readme).group(1)
         first, second = self.repo.git("log", f"--format={format_}").splitlines()
         self.assertRegex(first, rf"^\w+ With log +{re.escape(self.cost)} USD$")

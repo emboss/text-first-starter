@@ -1,6 +1,6 @@
 """Claude-only message shapes and subagent layout."""
 
-from helpers import REJECTED, RepoTestCase
+from .helpers import REJECTED, RepoTestCase
 
 
 class ClaudeConversationTest(RepoTestCase):
