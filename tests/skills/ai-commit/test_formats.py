@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from .helpers import EXPORT, TEMPLATE, RepoTestCase
-from check_formats import mask
+from check_formats import VARIANTS, mask, matches
 from clients import CLIENTS
 from transcript import type_name
 
@@ -176,6 +176,46 @@ class FormatTests:
         self.assertIsInstance(json.loads(r.stdout), dict)
         self.assertEqual(self.check("--sample", "nothing/like/this").returncode, 1)
 
+    def two_shapes(self):
+        """Three records of the unknown type. The newest has an additional field."""
+        s = self.many(1)
+        for _ in range(3):
+            self.add_unknown(s)
+        s.entries[-1]["brand_new"] = 1
+        self.rewrite(s, lambda e: None)
+
+    def test_every_variant_of_a_type_can_be_shown(self):
+        self.two_shapes()
+        r = self.check("--sample", self.unknown, "--variants")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted((v["count"], "brand_new" in v["record"]) for v in json.loads(r.stdout)), [(1, True), (2, False)])
+        self.assertIn("2 of 2 variants, 3 records", r.stderr)
+        self.assertNotIn("Private", r.stdout + r.stderr)
+
+    def test_variants_that_are_left_out_are_counted(self):
+        s = self.many(1)
+        for i in range(VARIANTS + 2):
+            self.add_unknown(s)
+            s.entries[-1][f"field_{i}"] = 1
+        self.rewrite(s, lambda e: None)
+        r = self.check("--sample", self.unknown, "--variants")
+        self.assertEqual(len(json.loads(r.stdout)), VARIANTS)
+        self.assertIn(f"{VARIANTS} of {VARIANTS + 2} variants", r.stderr)
+
+    def test_sample_can_be_limited_by_a_field(self):
+        self.two_shapes()
+        for kind, expected in (("missing", False), ("number", True)):
+            r = self.check("--sample", self.unknown, "--where", f"brand_new={kind}")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("brand_new" in json.loads(r.stdout), expected)
+            self.assertNotIn("Private", r.stdout + r.stderr)
+        r = self.check("--sample", self.unknown, "--where", "brand_new=list")
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+
+    def test_options_for_samples_are_checked(self):
+        for args in (["--variants"], ["--where", "x=str"], ["--sample", "x", "--where", "x"], ["--sample", "x", "--where", "x=text"]):
+            self.assertEqual(self.check(*args).returncode, 2, args)
+
 
 class ClaudeFormatTest(FormatTests, RepoTestCase):
     client, name, version, unknown = "claude", "Claude Code", "2.1.358", "user_token_v2"
@@ -304,6 +344,17 @@ class MaskTest(unittest.TestCase):
             "type": "user", "text": "<xxxxx>\nxxx xx xxxxx", "n": 1, "ok": True, "none": None, "status": "xxx xxxxx",
             "timestamp": "2030-01-01T10:00:00.000Z", "id": "id-1", "parentId": "id-1", "otherId": "id-2",
             "files": {"key-1": "x"}, "list": ["x", "x", "x"], "long": "xxxx " * 40 + "…"})
+
+    def test_only_tags_of_the_client_stay_readable(self):
+        text = "<command-name>/secret</command-name> <customer>Private</customer> <command-name-x>"
+        self.assertEqual(mask({"content": text}, CLIENTS["claude"].TAGS),
+                         {"content": "<command-name>/xxxxxx</command-name> <xxxxxxxx>xxxxxxx</xxxxxxxx> <xxxxxxx-xxxx-x>"})
+        self.assertNotIn("command", mask(text))
+
+    def test_a_field_in_a_missing_object_is_not_missing_itself(self):
+        inside = {"message", "message.usage"}
+        for record, expected in (({"message": {}}, True), ({}, False), ({"message": None}, False), ({"message": {"usage": 1}}, False)):
+            self.assertEqual(matches(record, inside, "message.usage", "missing"), expected, record)
 
 
 if __name__ == "__main__":

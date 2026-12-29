@@ -3,7 +3,8 @@
 Read these first; they are not repeated here:
 
 - [README.md](README.md): purpose, use for new and existing projects, updates, structure of this repo, how to run the tests
-- [doc/skills/](doc/skills/): one README per skill. Read the one of the skill you are working on
+- [doc/skills/](doc/skills/): one README per skill in `template/`. Read the one of the skill you are working on.
+  Skills only for this repo have just their `SKILL.md`: `sync-transcript-formats`
 
 For `ai-commit`:
 
@@ -65,12 +66,13 @@ For `ai-commit`:
 | A new starter file | `_skip_if_exists` and `_exclude` in `copier.yml`, both tables in `README.md`, `test_copier.py` |
 | Files that belong to a skill | `_exclude` in `copier.yml`, the skill's README |
 | **For `ai-commit`:** front matter, trailers or log layout | `doc/ai-log/README.md`, the example in its README, tests. Committed logs are not migrated, so prefer adding fields to renaming them |
-| Script options or skill arguments | `SKILL.md` (the commands of all clients), the argument table in `doc/ai-log/README.md`, the usage section in its README |
+| Options of `check_formats.py` | "When a format changes" in its README, `SKILL.md` of `sync-transcript-formats` |
+| Export options or skill arguments | `SKILL.md` (the commands of all clients), the argument table in `doc/ai-log/README.md`, the usage section in its README |
 | Secret patterns | `test_redaction.py`: one case that must be masked **and** similar ordinary code that must stay unchanged |
 | Prices | The provider's `as_of` in `.ai-commit/pricing.json`. Take prices from the linked page, never from memory. `test_cost.py` contains some of them |
 | Thresholds for human edits | The table in `doc/ai-log/README.md` |
-| An unknown entry type or changed field | Follow "When a format changes" in its README. Never add a type to `IGNORED` without checking that it holds no conversation |
-| A new client | Follow "Adding a client" in its README |
+| An unknown entry type or changed field | Follow the steps in [`sync-transcript-formats`](.agents/skills/sync-transcript-formats/SKILL.md). Never add a type to `IGNORED` without checking that it holds no conversation |
+| A new client | Follow "Adding a client" in its README. Add it to `SKILL.md` of `sync-transcript-formats` |
 
 ## Working here
 

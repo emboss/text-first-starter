@@ -8,6 +8,8 @@
   VERSION_FIELD         front matter field for the client version; also identifies the client's logs
   USED, IGNORED         the record types the reader handles, and those it skips on purpose
   INSIDE                nested objects whose fields matter, for check_formats.py
+  TAGS                  names of the tags the client itself writes into texts, e.g. "command-name". They stay readable
+                        in the samples of check_formats.py. Any other tag could be content and is masked.
 
   transcripts()                             -> every local transcript, for check_formats.py
   record_type(record), record_version(record) -> names from an unprocessed record; the version may be ""

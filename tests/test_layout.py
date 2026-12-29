@@ -8,6 +8,8 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 TEMPLATE = PROJECT / "template"
 SKILLS = sorted(folder.name for folder in (TEMPLATE / ".agents/skills").iterdir() if folder.is_dir())
+# Skills only for this repository are folders in .agents/skills/, the others are links into template/.
+OWN_SKILLS = sorted(folder.name for folder in (PROJECT / ".agents/skills").iterdir() if folder.is_dir() and not folder.is_symlink())
 IGNORED_FOLDERS = ("ai-log", "plans", "research")  # in doc/
 
 
@@ -23,6 +25,10 @@ def read(path):
     return path.read_text(encoding="utf-8")
 
 
+def front_matter(skill_file):
+    return re.match(r"---\n(.*?)\n---\n", read(skill_file), re.S).group(1)
+
+
 class SkillTest(unittest.TestCase):
     """Applies to every skill in template/.agents/skills/."""
 
@@ -34,9 +40,9 @@ class SkillTest(unittest.TestCase):
 
     def test_front_matter(self):
         for skill in self.each_skill():
-            front_matter = re.match(r"---\n(.*?)\n---\n", read(TEMPLATE / f".agents/skills/{skill}/SKILL.md"), re.S).group(1)
-            self.assertIn(f"name: {skill}", front_matter.splitlines())
-            self.assertRegex(front_matter, r"(?m)^description: \S.{20,}")
+            header = front_matter(TEMPLATE / f".agents/skills/{skill}/SKILL.md")
+            self.assertIn(f"name: {skill}", header.splitlines())
+            self.assertRegex(header, r"(?m)^description: \S.{20,}")
 
     def test_links(self):
         """Claude Code reads .claude/skills/, everyone else .agents/skills/. This repository uses its own skills."""
@@ -61,6 +67,32 @@ class SkillTest(unittest.TestCase):
             self.assertRegex(config, rf'(?m)^    "{skill}: .+": {skill}$')
             for folder in (".agents", ".claude"):
                 self.assertIn(f"{{% if '{skill}' not in skills %}}/{folder}/skills/{skill}{{% endif %}}", config)
+
+
+class OwnSkillTest(unittest.TestCase):
+    """Skills for working on this repository. Projects don't get them."""
+
+    def test_front_matter_and_link(self):
+        self.assertTrue(OWN_SKILLS)
+        for skill in OWN_SKILLS:
+            with self.subTest(skill=skill):
+                header = front_matter(PROJECT / f".agents/skills/{skill}/SKILL.md")
+                self.assertIn(f"name: {skill}", header.splitlines())
+                self.assertRegex(header, r"(?m)^description: \S.{20,}")
+                self.assertEqual(os.readlink(PROJECT / ".claude/skills" / skill), f"../../.agents/skills/{skill}")
+
+    def test_not_part_of_the_starter(self):
+        for skill in OWN_SKILLS:
+            with self.subTest(skill=skill):
+                self.assertNotIn(skill, read(PROJECT / "copier.yml"))
+                for path in files(TEMPLATE):
+                    self.assertNotIn(skill, path.parts)
+                    if not path.is_symlink():
+                        self.assertNotIn(skill, read(path), path)
+
+    def test_mentioned_in_the_instructions(self):
+        for skill in OWN_SKILLS:
+            self.assertIn(f"`{skill}`", read(PROJECT / "AGENTS.md"))
 
 
 class TemplateTest(unittest.TestCase):

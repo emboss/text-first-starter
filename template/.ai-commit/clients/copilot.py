@@ -57,6 +57,7 @@ INTERRUPTS = {"user_initiated", "user_abort", "remote_command"}
 # Objects whose fields check_formats.py compares as well
 INSIDE = {"data", "data.context", "data.response", "data.result", "data.usage", "data.usage.copilotUsage",
           "data.compactionTokensUsed"}
+TAGS = frozenset()  # the reader doesn't look for any
 
 
 def obj(value):

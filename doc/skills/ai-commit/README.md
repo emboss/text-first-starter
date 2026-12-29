@@ -139,13 +139,25 @@ python3 .ai-commit/check_formats.py
 
 It reads the transcripts of **all your projects** on this machine and prints only names, counts and versions, never conversation.
 It reports unknown types, fields that disappeared or changed compared with `formats.json`, and sessions that can't be read or don't add up.
-New fields are listed for information. The exit code is 1 if something needs attention. To adapt a reader:
+New fields are listed for information. The exit code is 1 if something needs attention.
 
-1. Get a record with all text masked: `python3 .ai-commit/check_formats.py --sample user_v2`.
-   Field names are kept, so read it before you share or commit it.
-2. Use it to write a failing test in `test_claude.py`, `test_codex.py` or `test_copilot.py`.
-3. In the client's module in `.ai-commit/clients/`, handle the type and add it to `USED`, or add it to `IGNORED` if it is no conversation.
-4. Once the check has nothing else to complain about, accept the current fields with `--update` and commit `formats.json`.
+To see what a type looks like, print records with all text masked. Field names are kept, so read the output before you share or commit it.
+
+```bash
+python3 .ai-commit/check_formats.py --sample user_v2                          # the newest record
+python3 .ai-commit/check_formats.py --sample user_v2 --variants               # one record per variant
+python3 .ai-commit/check_formats.py --sample user --where promptId=missing    # only records without this field
+```
+
+`--where` also takes a JSON type, e.g. `message.content=list`.
+
+**In your project:** update the skill to the latest version. If something is still reported,
+[open an issue](https://github.com/emboss/text-first-starter/issues) with the names and versions from the report.
+
+**In this repository:** start `/sync-transcript-formats` (Claude Code, Copilot) or `$sync-transcript-formats` (Codex), optionally with a client,
+e.g. `/sync-transcript-formats claude`. The AI classifies the findings from masked samples, writes failing tests, adapts the readers and updates `formats.json`.
+It asks only about types the samples can't settle, and never commits. Review above all what it added to `IGNORED`: that is no longer reported.
+[The skill](../../../.agents/skills/sync-transcript-formats/SKILL.md) contains the steps, also for doing it by hand.
 
 ### Adding a client
 
@@ -183,7 +195,7 @@ Use `-k Claude`, `-k Codex` or `-k Copilot` to select client-specific classes. R
 | `test_commit_claude.py`, `test_commit_codex.py`, `test_commit_copilot.py` | Run the shared commit tests for each client, plus its own cases of human edits. Separate files, so that they can run in parallel |
 | `test_claude.py`, `test_codex.py`, `test_copilot.py` | Format-specific cases, decisions, plans and open questions, usage, subagents and recorded diffs |
 | `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
-| `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
+| `test_formats.py` | Unknown types, implausible conversations, `check_formats.py`, its samples and their masking |
 | `test_skill.py` | The commands in the skill file: script path, options, permission rule, no automatic start, unsupported clients |
 | `helpers.py` | The throwaway repository and synthetic session builders for the clients |
 

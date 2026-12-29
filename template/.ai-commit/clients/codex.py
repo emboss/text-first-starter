@@ -187,6 +187,7 @@ def message_text(parts):
 
 # Answers to request_user_input_async come back as a user message.
 REPLY = re.compile(r"<send_user_message_question_reply>(.*)</send_user_message_question_reply>", re.S)
+TAGS = frozenset((*(start.strip("<>") for start in CONTEXT if start.startswith("<")), "send_user_message_question_reply"))
 
 
 def async_answers(text):

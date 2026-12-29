@@ -136,7 +136,7 @@ On Windows, Git creates links only if `core.symlinks` is enabled. Otherwise, cop
 | Path | Content |
 |---|---|
 | `template/` | Everything a project receives. Edit the files here |
-| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/`, `doc/ai-log/README.md`, `doc/plans/README.md`, `doc/research/README.md` | Links into `template/`, because this repo uses its own skills |
+| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/`, `doc/ai-log/README.md`, `doc/plans/README.md`, `doc/research/README.md` | Links into `template/`, because this repo uses its own skills. Skills only for this repo are normal folders in `.agents/skills/` |
 | `copier.yml` | Copier's questions, and which files belong to the project |
 | `doc/skills/<skill>/README.md` | Documentation of each skill |
 | `tests/` | Tests of the starter itself. Those of a skill are in `tests/skills/<skill>/` |
@@ -150,6 +150,9 @@ The tests need Python 3.9+ and Git. Those that create and update projects are sk
 
 **To add a skill,** create it in `template/.agents/skills/`, link it in `template/.claude/skills/` and in both skill folders at the root,
 add it to `copier.yml`, document it in `doc/skills/<skill>/README.md` and list it above. `tests/test_layout.py` checks all of this.
+
+**For a skill that only helps to work on this repo,** such as [`sync-transcript-formats`](.agents/skills/sync-transcript-formats/SKILL.md),
+create it directly in `.agents/skills/`, link it in `.claude/skills/` and mention it in `AGENTS.md`. Projects don't receive it.
 
 ### Commit messages
 

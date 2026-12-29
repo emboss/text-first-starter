@@ -140,6 +140,8 @@ COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
 COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 OUTPUT_TAGS = ("<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>")
 NOT_TYPED = ("<local-command-caveat>", "<task-notification>")
+TAGS = frozenset((*(tag.strip("<>") for tag in OUTPUT_TAGS + NOT_TYPED),
+                  "command-name", "command-message", "command-args", "bash-input", "system-reminder"))
 
 
 def kind(e: dict) -> str:

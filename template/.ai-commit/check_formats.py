@@ -9,6 +9,11 @@ names, counts and versions, never conversation.
   check_formats.py                       report; exit code 1 if something needs attention
   check_formats.py --sample TYPE         one record of that type with all text masked,
                                          as a starting point for a test
+  check_formats.py --sample TYPE --variants
+                                         one masked record per variant of that type
+  check_formats.py --sample TYPE --where FIELD=KIND
+                                         only records in which the field is str, bool, number,
+                                         list, dict, null or missing
   check_formats.py --update              accept the current field names into formats.json
 """
 
@@ -164,19 +169,20 @@ def summarize(jobs: list) -> list[str]:
 
 # ---------------------------------------------------------------------- sample
 
+VARIANTS = 10  # at most this many are printed
 PLAIN = {"type", "subtype", "role", "kind", "status", "phase", "operation", "reason", "commandMode"}
 
 
-def mask(value, key: str = "", ids: dict | None = None):
-    """Keep the structure and hide the content: letters and digits become x."""
+def mask(value, tags: frozenset = frozenset(), key: str = "", ids: dict | None = None):
+    """Keep the structure and the client's own tags, and hide the content: letters and digits become x."""
     ids = {} if ids is None else ids
     if isinstance(value, dict):
         out: dict = {}
         for k, v in value.items():
-            out[k if FIELD.fullmatch(k) else f"key-{len(out) + 1}"] = mask(v, k, ids)
+            out[k if FIELD.fullmatch(k) else f"key-{len(out) + 1}"] = mask(v, tags, k, ids)
         return out
     if isinstance(value, list):
-        return [mask(v, key, ids) for v in value[:3]]
+        return [mask(v, tags, key, ids) for v in value[:3]]
     if isinstance(value, bool) or value is None:
         return value
     if isinstance(value, (int, float)):
@@ -187,26 +193,70 @@ def mask(value, key: str = "", ids: dict | None = None):
         return "2030-01-01T10:00:00.000Z"
     if re.search(r"(?:id|Id|ID)$", key) and re.fullmatch(r"[\w-]{8,}", value):
         return ids.setdefault(value, f"id-{len(ids) + 1}")  # shows which ids belong together
-    masked = re.sub(r"\w", "x", value)
+    known = "|".join(map(re.escape, sorted(tags))) or "(?!)"
+    masked = re.sub(rf"(</?(?:{known})>)|\w", lambda m: m.group(1) or "x", value)
     return masked if len(masked) <= 200 else masked[:200] + "…"
 
 
-def sample(modules: dict, wanted: str) -> int:
-    """The newest record of a type, or the newest one that contains an unknown part of that name."""
-    best = None
+def variant(masked, tags: frozenset, path: str = "") -> frozenset:
+    """What makes a masked record differ from others of its type: field names, plain values and the client's tags."""
+    if isinstance(masked, dict):
+        parts = [("key" if re.fullmatch(r"key-\d+", k) else k, v) for k, v in masked.items()]
+        return frozenset().union(*({f"{path}.{k}"} | variant(v, tags, f"{path}.{k}") for k, v in parts))
+    if isinstance(masked, list):
+        return frozenset().union(*(variant(v, tags, path) for v in masked))
+    if not isinstance(masked, str):
+        return frozenset()
+    if path.rpartition(".")[2] in PLAIN:
+        return frozenset({f"{path}={masked}"})
+    return frozenset(f"{path}<{tag}>" for tag in tags if f"<{tag}>" in masked)
+
+
+def matches(record: dict, inside: set[str], field: str, kind: str) -> bool:
+    """Like in the report, a field inside a missing object doesn't count as missing."""
+    found = dict(fields(record, inside))
+    if kind == "missing":
+        return field not in found and ("." not in field or found.get(field.rpartition(".")[0]) == "dict")
+    return found.get(field) == kind
+
+
+def sample(modules: dict, wanted: str, where: tuple[str, str] | None, variants: bool) -> int:
+    """The newest record of a type, or the newest one that contains an unknown part of that name.
+    With `variants`, the newest one of each variant."""
+    best: dict = {}
+    counts: Counter = Counter()
     for module in modules.values():
         for r, version, name, unknown in records(module):
-            if wanted == name or wanted in unknown:
-                rank = version_key(version), len(json.dumps(r))
-                if best is None or rank >= best[0]:
-                    best = rank, r, version
-    if best is None:
-        print(f"No local record of type {wanted}.", file=sys.stderr)
+            if wanted != name and wanted not in unknown or where and not matches(r, module.INSIDE, *where):
+                continue
+            key = (module.NAME, variant(mask(r, module.TAGS), module.TAGS)) if variants else ""
+            counts[key] += 1
+            rank = version_key(version), len(json.dumps(r))
+            if key not in best or rank >= best[key][0]:
+                best[key] = rank, r, version, module
+    if not best:
+        print(f"No local record of type {wanted}" + (f" with {'='.join(where)}." if where else "."), file=sys.stderr)
         return 1
-    print(json.dumps(mask(best[1]), indent=2, ensure_ascii=False))
-    print(f"{versions([best[2]]).capitalize()}. Text is masked, but field names are kept. "
-          "Read it before you share or commit it.", file=sys.stderr)
+    newest = sorted(best, key=lambda key: best[key][0], reverse=True)
+    shown = [{"client": module.NAME, "version": version, "count": counts[key], "record": mask(r, module.TAGS)}
+             for key in newest[:VARIANTS] for _, r, version, module in [best[key]]]
+    print(json.dumps(shown if variants else shown[0]["record"], indent=2, ensure_ascii=False))
+    if variants:
+        about = f"{len(shown)} of {len(newest)} variants, {sum(counts.values())} records"
+        if len(newest) > len(shown):
+            about += ". The older variants were left out, narrow them down with --where"
+    else:
+        about = versions([shown[0]["version"]]).capitalize()
+    print(f"{about}. Text is masked, but field names are kept. Read it before you share or commit it.", file=sys.stderr)
     return 0
+
+
+def condition(text: str) -> tuple[str, str]:
+    field, _, kind = text.partition("=")
+    kinds = sorted({*JSON_TYPES.values(), "missing"})
+    if not field or kind not in kinds:
+        raise argparse.ArgumentTypeError(f"expected FIELD=KIND, where KIND is one of {', '.join(kinds)}")
+    return field, kind
 
 
 # ---------------------------------------------------------------------- main
@@ -224,10 +274,15 @@ def main() -> int:
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--sample", metavar="TYPE", help="print one masked record of this type")
     group.add_argument("--update", action="store_true", help="accept the current field names into formats.json")
+    ap.add_argument("--variants", action="store_true", help="with --sample: one record per variant")
+    ap.add_argument("--where", metavar="FIELD=KIND", type=condition,
+                    help="with --sample: only records in which the field has this JSON type or is missing")
     args = ap.parse_args()
+    if (args.variants or args.where) and not args.sample:
+        ap.error("--variants and --where need --sample")
     modules = {c: m for c, m in CLIENTS.items() if args.client in (None, c)}
     if args.sample:
-        return sample(modules, args.sample)
+        return sample(modules, args.sample, args.where, args.variants)
 
     # Masking secrets takes most of the time: use several processes, longest transcript first.
     with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
