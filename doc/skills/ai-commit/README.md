@@ -34,6 +34,17 @@ AI-Cost-Estimate: 1.54 USD
 Human-Edits: minor (measured: 7 lines changed in 2 of 5 files AI edited)
 ```
 
+### Why plans appear twice
+
+`ai-commit` must work independently of whether a project's `AGENTS.md` tells agents to save approved plans in `doc/plans/`.
+The log therefore keeps every plan recorded in the conversation, including the approved one.
+
+When a plan goes through several iterations, the conversation shows how it evolved, which proposals were rejected
+and how the user's feedback shaped the result. Only the approved version is saved in `doc/plans/`.
+
+Even when the first proposal is approved unchanged, the two records serve different purposes.
+The saved plan tells you what was agreed upon. The conversation tells you how that agreement came about.
+
 ## Installation
 
 Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library only). Developed on Linux with Git 2.34 and Python 3.10; not tested on macOS or Windows.
