@@ -27,7 +27,7 @@ interrupt, declined, compact, tool_result, assistant, usage, edit, or "" for any
 lists the names from unknown(). Never skip something unknown without listing it there. Entries hold complete content: nothing may be cut off
 before Cleaner.entry() has masked the secrets. Whatever a reader leaves out goes into `notes`.
 
-A new client needs a module here, an entry in CLIENTS and in pricing.json, and its own skill file.
+A new client needs a module here, an entry in CLIENTS and in pricing.json, and its command in SKILL.md.
 """
 from . import claude, codex
 

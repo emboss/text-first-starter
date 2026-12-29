@@ -19,7 +19,9 @@ skills:
   help: Which skills do you want?
   choices:
     "ai-commit: document the AI conversation behind a commit (needs Python 3.9+)": ai-commit
-  default: "[ai-commit]"
+    "document-codebase: write AGENTS.md and documentation for existing code": document-codebase
+    "doc-gardening: find and fix outdated documentation": doc-gardening
+  default: "[ai-commit, document-codebase, doc-gardening]"
 
 claude_links:
   type: bool
@@ -53,6 +55,10 @@ _exclude:
   - "{% if 'ai-commit' not in skills %}/.ai-commit{% endif %}"
   - "{% if 'ai-commit' not in skills %}/.githooks{% endif %}"
   - "{% if 'ai-commit' not in skills %}/doc/ai-log{% endif %}"
+  - "{% if 'document-codebase' not in skills %}/.agents/skills/document-codebase{% endif %}"
+  - "{% if 'document-codebase' not in skills %}/.claude/skills/document-codebase{% endif %}"
+  - "{% if 'doc-gardening' not in skills %}/.agents/skills/doc-gardening{% endif %}"
+  - "{% if 'doc-gardening' not in skills %}/.claude/skills/doc-gardening{% endif %}"
 
 # --- What is left to do by hand ---
 
@@ -75,5 +81,6 @@ _message_after_copy: |
 _message_after_update: |
 
   Updated. Look for conflict markers, then review the changes with "git diff" and commit them.
+  If you removed a skill, delete its link in .claude/skills/ yourself. Copier leaves it behind.
   Changes that need your attention are listed in
   https://github.com/emboss/text-first-starter/blob/main/CHANGELOG.md

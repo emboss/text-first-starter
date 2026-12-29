@@ -19,17 +19,17 @@ The transcripts live here, one file per commit. The commit message points to its
 | `both` | Export eligible Claude Code and Codex sessions together. |
 
 Arguments can be combined, e.g. `/ai-commit message minor` or `$ai-commit message minor`.
-Each skill tells the exporter its client and session (`--client`, `--session`).
+The skill tells the exporter the client and session (`--client`, `--session`).
 Use either `current` (`--current-only`) or `both` (`--both`), never both together.
 
 To back out in the editor, leave the placeholder in place or, with a proposed message, delete all the text or quit with an error (`:cq` in Vim).
 `git commit -m "…"` works too: it keeps your message and adds the trailers.
 Amending later with `git commit --amend` keeps the trailers, but `git commit --amend -m "…"` replaces the whole message and drops them.
 
-If you run either skill again before committing, the new log replaces the uncommitted one.
+If you run the skill again before committing, the new log replaces the uncommitted one.
 Manual changes to the old log are not carried over; a copy is kept in `.git/ai-log/replaced/`.
 
-The export has to write to `.git`. Codex's sandbox keeps that folder read-only, so the Codex skill asks for approval to run
+The export has to write to `.git`. Codex's sandbox keeps that folder read-only, so in Codex the skill asks for approval to run
 this one command outside the sandbox. Without write access the export stops before it changes anything.
 
 ## One-time setup (per clone)
@@ -38,7 +38,7 @@ this one command outside the sandbox. Without write access the export stops befo
 git config core.hooksPath .githooks
 ```
 
-This activates the hooks in `.githooks/`. They only act on a commit that adds a log prepared by either skill:
+This activates the hooks in `.githooks/`. They only act on a commit that adds a log prepared by the skill:
 
 | Hook | What it does |
 |---|---|
@@ -51,7 +51,7 @@ Git uses only one hooks directory, so hooks in `.git/hooks/` no longer run after
 
 Optional local files, never committed:
 
-- `.git/ai-log/redact.txt`: strings that must never appear in a log (client names, your username, internal hostnames), one per line.
+- `.git/ai-log/redact.txt`: strings that must never appear in a log (client names, your username, internal hostnames), one per line. Lines starting with `#` are comments and mask nothing.
 - `.git/ai-log/ignore-sessions.txt`: session IDs to exclude, one per line. A bare ID applies to both clients. Use `claude:<id>` or `codex:<id>` to limit it to one.
 
 Requirements: Python 3.9+ (standard library only) and Git.

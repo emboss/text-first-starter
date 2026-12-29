@@ -112,13 +112,18 @@ class CopierTest(unittest.TestCase):
             self.assertFalse((self.project / name).exists(), name)
         self.assertTrue((self.project / SKILL).is_file())
 
+    def test_skill_without_scripts_brings_nothing_else(self):
+        self.copy("-d", "starter_files=false", "-d", "skills=[doc-gardening]")
+        self.assertEqual(set(self.content(self.project)),
+                         {".agents/skills/doc-gardening/SKILL.md", ".claude/skills/doc-gardening", ".copier-answers.yml"})
+
     def test_only_the_starter_files(self):
         out = self.copy("-d", "skills=[]")
         self.assertEqual(set(self.content(self.project)), {*STARTER_FILES, ".copier-answers.yml"})
         self.assertNotIn("hooksPath", out)
 
-    def installed(self):
-        self.copy()
+    def installed(self, *args):
+        self.copy(*args)
         self.run_in(self.project, "git", "init", "-q")
         self.write("AGENTS.md", "Own rules\n")
         self.commit(self.project)
@@ -144,10 +149,24 @@ class CopierTest(unittest.TestCase):
         self.assertFalse((self.project / "doc/README.md").exists(), "deleted starter files don't come back")
         self.assertIn("v1.1.0", self.read(".copier-answers.yml"))
 
+    def test_update_adds_a_selected_skill(self):
+        self.installed("-d", "skills=[ai-commit]")
+        self.assertFalse((self.project / ".claude/skills/doc-gardening").exists())
+        self.write("template/.ai-commit/new.py", "New file\n", self.upstream)
+        self.release("v1.1.0")
+        self.run_in(self.project, "copier", "update", "--defaults", "-d", "skills=[ai-commit, doc-gardening]")
+        self.assertIn("name: doc-gardening", self.read(".claude/skills/doc-gardening/SKILL.md"))
+        self.assertFalse((self.project / ".agents/skills/document-codebase").exists())
+        self.assertEqual(self.read("AGENTS.md"), "Own rules\n")
+
     def test_update_removes_a_deselected_skill(self):
+        """Copier leaves links to folders behind. If this fails because they are gone, remove the hints
+        in README.md and copier.yml."""
         self.installed()
-        self.run_in(self.project, "copier", "update", "--defaults", "-d", "skills=[]")
-        self.assertEqual(set(self.content(self.project)), {*STARTER_FILES, ".copier-answers.yml", ".gitattributes"})
+        links = {f".claude/skills/{folder.name}" for folder in (TEMPLATE / ".agents/skills").iterdir()}
+        out = self.run_in(self.project, "copier", "update", "--defaults", "-d", "skills=[]")
+        self.assertEqual(set(self.content(self.project)), {*STARTER_FILES, ".copier-answers.yml", ".gitattributes", *links})
+        self.assertIn("delete its link in .claude/skills/", out)
 
     def test_update_keeps_own_changes_to_a_skill(self):
         self.installed()

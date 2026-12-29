@@ -48,7 +48,7 @@ Requirements: Claude Code or local Codex, Git and Python 3.9+ (standard library 
    | `doc/ai-log/README.md` | Explains the logs to readers of your repository |
    | `.gitattributes` | Collapses the logs in diffs on GitHub. If you already have this file, add the line to it |
 
-   If you are updating from a version with `.claude/skills/ai-commit/scripts/`, delete that folder.
+   If `.claude/skills/ai-commit` is a folder from an earlier version instead of a link, delete it before you add the skill.
 
 2. Activate the hooks, once per clone:
 

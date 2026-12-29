@@ -27,6 +27,8 @@ or follow [the demo](https://github.com/emboss/text-first-demo), a small API bui
 | Skill | What it does | Needs |
 |---|---|---|
 | [`ai-commit`](doc/skills/ai-commit/README.md) | Documents the AI conversation behind a commit | Python 3.9+, Git hooks. Claude Code or Codex |
+| [`document-codebase`](doc/skills/document-codebase/README.md) | Writes `AGENTS.md` and documentation for existing code, with your help | – |
+| [`doc-gardening`](doc/skills/doc-gardening/README.md) | Finds documentation that no longer matches the code, and fixes what you approve | – |
 
 You can take only the starter files, only the skills, or both.
 
@@ -73,7 +75,7 @@ Some things you have to combine yourself:
 - **Git hooks and `.gitattributes`:** needed by `ai-commit`, see [its installation](doc/skills/ai-commit/README.md#installation).
 
 What an existing project usually lacks is the text itself. Let the AI describe *how* the code works,
-and add the *why* yourself: it isn't in the code. Begin with `AGENTS.md` and the part you are working on.
+and add the *why* yourself: it isn't in the code. The skill [`document-codebase`](doc/skills/document-codebase/README.md) guides you through this.
 
 ## Getting updates
 
@@ -84,7 +86,7 @@ uvx copier update
 ```
 
 This brings your project to the latest [release](CHANGELOG.md). Copier asks its questions again with your previous answers filled in,
-so this is also how you add a new skill or remove one.
+so this is also how you add a new skill or remove one. After removing one, delete its link in `.claude/skills/` yourself: Copier leaves it behind.
 
 | Files | What an update does |
 |---|---|
@@ -105,9 +107,9 @@ The template leaves these out on purpose. Add them when you need them:
 | Rules for the project | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 | Rules for this client only | `CLAUDE.md`, starting with `@AGENTS.md` | – | `.github/copilot-instructions.md` |
 | Skills | `.claude/skills/`, linked to `.agents/skills/` | `.agents/skills/` | `.agents/skills/` |
-| Custom agents | `.claude/agents/` | | `.github/agents/` |
+| Custom agents | `.claude/agents/` | `.codex/agents/` | `.github/agents/` |
 
-Claude Code reads `AGENTS.md` by itself since version 2.1.277, but only if there is no `CLAUDE.md`.
+Claude Code reads `AGENTS.md` by itself since version 2.1.277, but only if there is no `CLAUDE.md` or `CLAUDE.local.md`.
 
 To add your own skill, create `.agents/skills/my-skill/SKILL.md` and link it for Claude Code:
 
@@ -122,7 +124,7 @@ On Windows, Git creates links only if `core.symlinks` is enabled. Otherwise, cop
 | Path | Content |
 |---|---|
 | `template/` | Everything a project receives. Edit the files here |
-| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/` | Links into `template/`, because this repo uses its own skills |
+| `.ai-commit`, `.githooks`, `.agents/skills/`, `.claude/skills/`, `doc/ai-log/README.md` | Links into `template/`, because this repo uses its own skills |
 | `copier.yml` | Copier's questions, and which files belong to the project |
 | `doc/skills/<skill>/README.md` | Documentation of each skill |
 | `tests/` | Tests of the starter itself. Those of a skill are in `tests/skills/<skill>/` |

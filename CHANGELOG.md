@@ -9,6 +9,8 @@ First version as `text-first-starter`. Before, this repo contained only the skil
 - Starter files: `AGENTS.md`, `README.md` and `doc/README.md`
 - Copier can create projects, add the files to existing ones and update them
 - `ai-commit`: one skill file for all clients instead of one each for Claude Code and Codex. In GitHub Copilot, it says that it isn't supported and stops
+- New skill `document-codebase`: writes `AGENTS.md` and documentation for existing code
+- New skill `doc-gardening`: finds documentation that no longer matches the code
 
 **To do** if you copied `ai-commit` into a project before: delete `.claude/skills/ai-commit/`, then add the skill again as described in the
 [README](README.md#existing-project). Logs and local state are kept.
