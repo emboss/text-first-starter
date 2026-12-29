@@ -74,6 +74,14 @@ For `ai-commit`:
 ## Working here
 
 - Run the whole test suite after every change. For a bug fix, first write a test that fails without the fix.
+- To save time, run the test files in parallel. This covers the same tests as the command in the README and fails if one of them fails:
+
+  ```bash
+  find tests -name 'test*.py' | xargs -P 8 -I{} sh -c \
+    'out=$(python3 -m unittest discover -s "$(dirname {})" -t tests -p "$(basename {})" 2>&1); code=$?; echo "{}: $out"; exit $code'
+  ```
+
+  Tests must stay independent of each other for this: no shared files, no fixed paths outside their temporary folder.
 - Try the export with `--dry-run`. Without it, the script stages a log and replaces a prepared one that is not committed yet.
 - When the user approves a plan, e.g. in plan mode, save it before you change anything else: complete and unchanged,
   as `doc/plans/YYYY-MM-DD-short-description.md` with today's date and a description in kebab case.

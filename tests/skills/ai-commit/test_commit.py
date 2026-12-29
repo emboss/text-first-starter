@@ -1,4 +1,7 @@
-"""Real commits with the real Git hooks."""
+"""Real commits with the real Git hooks.
+
+The shared tests run once per client, in test_commit_<client>.py. The files are separate so that they can run in parallel.
+"""
 
 import json
 import re
@@ -250,100 +253,6 @@ class HumanEditTests:
         self.repo.write("a.txt", self.V1)
         self.assertEqual(self.commit(s, "--human-edits", "major"),
                          "major (declared; measured: 0 lines changed in 0 of 1 file AI edited)")
-
-class ClaudeCommitTest(CommitTests, HumanEditTests, RepoTestCase):
-    client = "claude"
-    name, model, writes, reads, cost = "Claude Code", "claude-opus-5-6", 1000, 100000, "0.05"
-
-    def test_no_human_edits(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1).edit("a.txt", "line 3\n", "LINE THREE\n", self.V1)
-        self.repo.write("a.txt", self.V2)
-        self.assertEqual(self.commit(s), "none (measured: 0 lines changed in 0 of 1 file AI edited)")
-        self.assertIn('\nhuman_edits: "none"\n', self.repo.log())
-
-    def test_edit_changed_by_the_user_before_accepting_it(self):
-        s = self.repo.session("a").user("Go").edit("c.txt", "c", "claude", before="c\n", accepted="human")
-        self.repo.write("c.txt", "human\n")
-        self.assertEqual(self.commit(s), "minor (measured: 1 line changed in 1 of 1 file AI edited)")
-
-    def test_human_edit_between_two_edits_by_claude(self):
-        changed = self.V1.replace("line 9\n", "human 9\n")
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1).edit("a.txt", "line 3\n", "LINE THREE\n", changed)
-        self.repo.write("a.txt", changed.replace("line 3\n", "LINE THREE\n"))
-        self.assertEqual(self.commit(s), "minor (measured: 1 line changed in 1 of 1 file AI edited)")
-
-    def test_rejected_edits_do_not_count(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1)
-        s.tool("Write", {"file_path": str(self.repo.path / "a.txt"), "content": "rejected"}, "rejected", error=True)
-        self.repo.write("a.txt", self.V1)
-        self.assertTrue(self.commit(s).startswith("none "))
-
-
-class CopilotCommitTest(CommitTests, HumanEditTests, RepoTestCase):
-    client = "copilot"
-    name, model, writes, reads, cost = "GitHub Copilot", "claude-opus-5-6", 1000, 10000, "0.03"
-
-    def test_edits_of_a_created_file_are_followed(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1).edit("a.txt", "line 3\n", "LINE THREE\n")
-        self.repo.write("a.txt", self.V2)
-        self.assertEqual(self.commit(s), "none (measured: 0 lines changed in 0 of 1 file AI edited)")
-
-    def test_patches_are_followed_only_where_they_fit(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1).write("b.txt", "one\n")
-        s.patch("*** Begin Patch\n*** Update File: a.txt\n@@\n line 2\n-line 3\n+LINE THREE\n line 4\n"
-                "*** Update File: b.txt\n@@\n-changed by hand\n+two\n*** End Patch\n")
-        self.repo.write("a.txt", self.V2)
-        self.repo.write("b.txt", "two\n")
-        self.assertEqual(self.commit(s),
-                         "none (measured: 0 lines changed in 0 of 1 file AI edited; 1 other file not compared)")
-
-    def test_older_files_and_failed_edits_are_not_guessed(self):
-        s = self.repo.session("a").user("Go").edit("old.txt", "a", "b")
-        s.tool("create", {"path": str(self.repo.path / "failed.txt"), "file_text": "x\n"}, error=True)
-        self.repo.write("old.txt", "b\n")
-        self.repo.write("failed.txt", "x\n")
-        self.assertTrue(self.commit(s).startswith("unspecified "))
-
-
-class CodexCommitTest(CommitTests, HumanEditTests, RepoTestCase):
-    client = "codex"
-    name, model, writes, reads, cost = "Codex", "gpt-5.3-codex", 0, 1000, "0.02"
-
-    DIFF = "@@ -3,3 +3,3 @@\n line 2\n-line 3\n+LINE THREE\n line 4\n"
-
-    def test_updates_of_a_created_file_are_followed(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1).patch("a.txt", type="update", unified_diff=self.DIFF)
-        self.repo.write("a.txt", self.V2)
-        self.assertEqual(self.commit(s), "none (measured: 0 lines changed in 0 of 1 file AI edited)")
-
-    def test_human_edit_between_two_updates(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1)
-        s.patch("a.txt", type="update", unified_diff=self.DIFF.replace("@@ -3,3 +3,3 @@", "@@ -4,3 +4,3 @@"))
-        self.repo.write("a.txt", "human\n" + self.V2)  # moved everything down by one line
-        self.assertEqual(self.commit(s), "minor (measured: 1 line changed in 1 of 1 file AI edited)")
-
-    def test_moved_file_keeps_its_version(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1)
-        s.patch("a.txt", type="update", unified_diff=self.DIFF, move_path=str(self.repo.path / "b.txt"))
-        self.repo.write("b.txt", self.V2)
-        self.assertEqual(self.commit(s), "none (measured: 0 lines changed in 0 of 1 file AI edited)")
-
-    def test_update_that_does_not_fit_is_not_guessed(self):
-        s = self.repo.session("a").user("Go").write("a.txt", self.V1)
-        s.patch("a.txt", type="update", unified_diff=self.DIFF.replace("line 2", "changed by hand"))
-        self.repo.write("a.txt", self.V2)
-        self.assertTrue(self.commit(s).startswith("unspecified "))
-
-    def test_truncated_diff_is_not_measured(self):
-        s = self.repo.session("a").user("Go").write("a.txt", "one\ntwo\n")
-        s.patch("a.txt", type="update", unified_diff="@@ -1,2 +1,2 @@\n-one\n+ONE\n")
-        self.repo.write("a.txt", "ONE\nTWO\n")
-        self.assertTrue(self.commit(s).startswith("unspecified "))
-
-    def test_update_of_an_older_file_is_not_measured(self):
-        s = self.repo.session("a").user("Go").patch("a.txt", type="update", unified_diff=self.DIFF)
-        self.repo.write("a.txt", self.V2)
-        self.assertTrue(self.commit(s).startswith("unspecified "))
 
 
 if __name__ == "__main__":

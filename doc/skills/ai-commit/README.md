@@ -151,6 +151,7 @@ New fields are listed for information. The exit code is 1 if something needs att
 2. Add its provider with `source`, `as_of` and `models` to `pricing.json`, unless the provider is already there.
 3. Add its command with `--client <name>` to the export step in `SKILL.md`, and name it where the skill lists the clients.
 4. Add a session builder to `helpers.py` and concrete classes for the shared tests in `test_export.py`, `test_commit.py` and `test_formats.py`.
+   Those for `test_commit.py` go to their own file, `test_commit_<client>.py`.
 
 The option `both` includes every registered client.
 
@@ -175,7 +176,8 @@ Use `-k Claude`, `-k Codex` or `-k Copilot` to select client-specific classes. R
 | `test_redaction.py` | Secret formats that must be masked, ordinary code that must stay unchanged, paths, control characters |
 | `test_cost.py` | Token counts, prices per category, fast mode, long prompts, unknown models, layout of the price list |
 | `test_export.py` | What ends up in a log: prompts but no tool calls, several sessions, `current`, re-runs, dry run, a read-only `.git` |
-| `test_commit.py` | Real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits |
+| `test_commit.py` | Shared tests with real commits: placeholder, proposal, `-m`, `-a`, `--amend`, partial commits, human edits. Also the combination with existing hooks |
+| `test_commit_claude.py`, `test_commit_codex.py`, `test_commit_copilot.py` | Run the shared commit tests for each client, plus its own cases of human edits. Separate files, so that they can run in parallel |
 | `test_claude.py`, `test_codex.py`, `test_copilot.py` | Format-specific cases, decisions, plans and open questions, usage, subagents and recorded diffs |
 | `test_mixed.py` | Combined logs, independent progress and compatibility with older state |
 | `test_formats.py` | Unknown types, implausible conversations, `check_formats.py` and its masking |
@@ -205,7 +207,7 @@ Apart from the commands in the skill file, the tests start at the export script.
 ### Adding a test
 
 Add shared scenarios to the existing mixins in `test_export.py` and `test_commit.py`. Each has concrete test classes
-per client. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
+per client, those for commits in `test_commit_<client>.py`. Use `.assistant()` for replies, and put raw client events in the corresponding format-specific test module.
 A standalone case uses Claude by default. Set `client = "codex"` on the test class to switch.
 
 ```python

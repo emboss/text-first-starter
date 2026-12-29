@@ -105,6 +105,10 @@ all its earlier sessions here. The skill lists included sessions and skips the t
 The session you run the skill in is included even if it was started elsewhere, e.g. in a parent folder or another worktree.
 Later exports from other sessions don't look for it there.
 
+The default fits when several sessions led to the commit, e.g. one for the plan and one for the implementation, or a new one after `/clear`.
+Use `current` if the other sessions belong to different work, such as another feature developed in parallel.
+It skips all of them, and the next export without `current` includes them. To exclude only some sessions, or to exclude them for good, use `ignore-sessions.txt`.
+
 Use `both` only if you want to share conversation from several clients. In a combined export the session IDs are prefixed
 with `claude:`, `codex:` or `copilot:`. One log can be pending at a time, even when switching clients.
 

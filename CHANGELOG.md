@@ -9,6 +9,7 @@ Copier updates projects to the latest version listed here. Steps you have to do 
   **To do** if you changed `.ai-commit/clients/`: `price()` now receives the provider's whole block from `pricing.json`
 - `ai-commit`: Codex logs now keep public messages sent through a tool and answers recorded in text blocks.
   Rejected calls show the command or file when available. The JavaScript that ran a tool stays out of the log
+- `ai-commit`: the log guide explains when to use `current` and when the default
 
 ## 0.2.0 – 2026-12-29
 
