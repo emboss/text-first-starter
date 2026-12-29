@@ -85,6 +85,16 @@ class ClaudeSession:
         self.user(f"<command-name>/{name}</command-name>\n<command-args></command-args>")
         return self.user(f"<local-command-stdout>{output}</local-command-stdout>") if output else self
 
+    def system_command(self, name: str, args: str = "", output: str = "") -> Session:
+        """A local command the way newer versions record it."""
+        self.add("system", subtype="local_command", isMeta=False,
+                 content=f"<command-name>/{name}</command-name>\n<command-args>{args}</command-args>")
+        return self.system_output(name, output, args) if output else self
+
+    def system_output(self, name: str, output: str, args: str = "") -> Session:
+        return self.add("system", subtype="local_command", isMeta=False, commandRun={"command": name, "args": args},
+                        content=f"<local-command-stdout>{output}</local-command-stdout>")
+
     def queued(self, text: str, mode: str = "prompt") -> Session:
         return self.add("attachment", attachment={"type": "queued_command", "prompt": text, "commandMode": mode})
 

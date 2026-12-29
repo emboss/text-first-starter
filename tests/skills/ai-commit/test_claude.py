@@ -25,6 +25,41 @@ class ClaudeConversationTest(RepoTestCase):
         self.assertIn("shell command\n\n```bash\nls\n```", log)
         self.assertNotIn("task-notification", log)
 
+    def test_commands_recorded_as_system_entries_are_included(self):
+        """Newer versions record local commands and their output outside of the user's messages."""
+        s = self.repo.session("a").user("One").claude("ok")
+        s.system_command("status", output="MY_TOKEN=hunter2secret\nAll \x1b[1mfine\x1b[0m").claude("not a reply to the command")
+        self.repo.export(s.system_command("export", "notes.txt", output="\n".join(map(str, range(100)))))
+        log = self.repo.log()
+        self.assertRegex(log, r"### 🧑 User · \d\d:\d\d\n\n`/status`\n\n<details><summary>Output</summary>")
+        self.assertIn("All fine", log)
+        self.assertNotIn("hunter2", log)
+        self.assertIn("`/export notes.txt`", log)
+        self.assertIn("\n59\n… [truncated: 100 lines", log)
+        self.assertIn("\nprompts: 1\n", log)
+        self.assertNotIn("were left out", log)
+
+    def test_commands_known_only_from_their_output_are_included(self):
+        s = self.repo.session("a").user("One").claude("ok").system_command("clear").system_output("status", "All fine")
+        s.system_output("export", "", args="MY_TOKEN=hunter2secret")
+        s.command("review").system_output("review", "Reviewed")
+        self.repo.export(s)
+        log = self.repo.log()
+        self.assertRegex(log, r"`/clear`\n\n### 🧑 User · \d\d:\d\d\n\n`/status`\n\n<details><summary>Output</summary>\n\n```\nAll fine")
+        self.assertIn("`/export MY_TOKEN=", log)
+        self.assertNotIn("hunter2", log)
+        self.assertEqual(log.count("`/review`"), 1)
+        self.assertIn("Reviewed", log)
+        self.assertIn("\nprompts: 1\n", log)
+
+    def test_unreadable_system_commands_are_reported(self):
+        s = self.repo.session("a").user("One").claude("ok")
+        for content in ("NEW SHAPE", "<command-message>NEW SHAPE</command-message>", []):
+            s.add("system", subtype="local_command", content=content)
+        self.repo.export(s)
+        self.assertIn("`system/local_command without a known tag` (3×)", self.repo.log())
+        self.assertNotIn("NEW SHAPE", self.repo.log())
+
     def test_decisions_of_the_user_are_visible(self):
         s = self.repo.session("a").user("Go")
         s.tool("AskUserQuestion",

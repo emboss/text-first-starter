@@ -17,19 +17,21 @@ SKILL_NAME = "ai-commit"
 
 # What transcripts consist of, see "When a format changes" in
 # https://github.com/emboss/text-first-starter/blob/main/doc/skills/ai-commit/README.md
-USED = frozenset(("user", "assistant", "attachment/queued_command", "system/compact_boundary"))
+USED = frozenset(("user", "assistant", "attachment/queued_command", "system/compact_boundary",
+                  "system/local_command"))
 IGNORED = frozenset((
     # Bookkeeping without conversation. "summary" and "progress" come from older versions.
     "ai-title", "api-request", "api-request-blob", "api-request-route", "api-request-shape", "atis-latch",
-    "call-started", "cost-state", "custom-title", "data-flow-records", "declined-call", "derived-from",
-    "file-history-delta", "file-history-snapshot", "last-prompt", "mode", "permission-mode", "progress",
-    "queue-operation", "session-owner", "summary", "tools-used",
-    "system/away_summary", "system/informational", "system/turn_duration",
+    "call-started", "cost-state", "custom-title", "data-flow-incomplete", "data-flow-records", "declined-call",
+    "derived-from", "file-history-delta", "file-history-snapshot", "last-prompt", "mode", "permission-mode", "progress",
+    "queue-operation", "session-owner", "summary", "tools-used", "attachment/thinking_drop",
+    "system/api_error", "system/away_summary", "system/informational", "system/turn_duration",
     # Context that Claude Code adds by itself
     *("attachment/" + name for name in (
-        "agent_listing_delta", "already_read_file", "auto_mode", "command_permissions", "compact_file_reference",
-        "credential_org", "critical_system_reminder", "date", "deferred_tools_delta", "deferred_tools_record",
-        "diagnostics", "edited_text_file", "environment", "file", "instructions", "invoked_skills",
+        "agent_listing_delta", "already_read_file", "auto_mode", "auto_mode_exit", "command_permissions",
+        "compact_file_reference", "credential_org", "critical_system_reminder", "date", "deferred_tools_delta",
+        "deferred_tools_record", "diagnostics", "dynamic_skill", "edited_text_file", "environment", "file",
+        "instructions", "invoked_skills",
         "mcp_instructions_delta", "model", "opened_file_in_ide", "plan_mode", "plan_mode_exit", "prompt_snapshot",
         "remote_session_change", "session_context", "skill_listing", "total_tokens_reminder"))))
 BLOCKS = {"user": {"text", "image", "tool_result"},
@@ -38,7 +40,8 @@ BLOCKS = {"user": {"text", "image", "tool_result"},
 ORIGINS = {"human", "task-notification"}
 QUEUED = {"prompt", "task-notification"}
 # Objects whose fields check_formats.py compares as well
-INSIDE = {"message", "message.usage", "message.usage.cache_creation", "attachment", "attachment.origin", "origin"}
+INSIDE = {"message", "message.usage", "message.usage.cache_creation", "attachment", "attachment.origin", "origin",
+          "commandRun"}
 
 
 def record_type(e: dict) -> str:
@@ -60,6 +63,10 @@ def unknown(e: dict) -> list[str]:
         return [] if name in IGNORED else [name]
     if e.get("isMeta") or e.get("isCompactSummary"):
         return []
+    if name == "system/local_command":
+        text = e["content"].lstrip() if isinstance(e.get("content"), str) else ""
+        known = text.startswith(OUTPUT_TAGS) or text.startswith("<command-") and COMMAND_NAME_RE.search(text)
+        return [] if known else [f"{name} without a known tag"]
     found = []
     source = e.get("attachment") if name.startswith("attachment/") else e
     origin = (source.get("origin") or {}).get("kind", "human")
@@ -119,7 +126,7 @@ def discover(root: Path, session: str, notes: list[str]) -> tuple[dict[str, Path
 
 
 def read(path: Path, paths: dict, notes: list[str]) -> list[dict]:
-    entries = load_jsonl(path, notes)
+    entries = with_commands(load_jsonl(path, notes))
     for e in entries:
         k = kind(e)
         e["unknown"] = unknown(e)
@@ -134,6 +141,24 @@ def read(path: Path, paths: dict, notes: list[str]) -> list[dict]:
             e["message"] = {"content": text}
         e["kind"] = k
     return entries
+
+
+def with_commands(entries: list[dict]) -> list[dict]:
+    """Newer versions record local commands and their output as system entries. Give these the shape of the user's
+    messages, and add the command where only its output names it."""
+    out, command = [], ""
+    for e in entries:
+        if record_type(e) == "system/local_command" and not unknown(e):
+            e["message"] = {"content": e.get("content")}
+            run = e.get("commandRun")
+            name = str(run.get("command") or "").strip().lstrip("/") if isinstance(run, dict) else ""
+            if name and name != command and kind(e) == "output":
+                text = f"<command-name>/{name}</command-name><command-args>{run.get('args') or ''}</command-args>"
+                out.append({**e, "uuid": f"{e.get('uuid')}-command", "message": {"content": text}})
+        if k := kind(e):
+            command = command_name(e) if k == "command" else ""
+        out.append(e)
+    return out
 
 
 COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
@@ -157,7 +182,7 @@ def kind(e: dict) -> str:
         typed = a.get("type") == "queued_command" and a.get("commandMode", "prompt") == "prompt" \
             and not a.get("isMeta") and (a.get("origin") or {}).get("kind", "human") == "human"
         return "prompt" if typed and a.get("prompt") else ""
-    if t != "user":
+    if t != "user" and record_type(e) != "system/local_command":
         return ""
     content = blocks(content_of(e))
     if any(b.get("type") == "tool_result" for b in content):
@@ -177,9 +202,11 @@ def kind(e: dict) -> str:
 
 
 def is_skill_invocation(e: dict) -> bool:
-    if kind(e) != "command":
-        return False
-    return COMMAND_NAME_RE.search(text_of(e)).group(1).strip().lstrip("/") == SKILL_NAME
+    return kind(e) == "command" and command_name(e) == SKILL_NAME
+
+
+def command_name(e: dict) -> str:
+    return COMMAND_NAME_RE.search(text_of(e)).group(1).strip().lstrip("/")
 
 
 def usage(entries: list[dict]) -> dict[str, dict]:
